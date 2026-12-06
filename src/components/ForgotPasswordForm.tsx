@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, type FormEvent } from 'react'
+import { UNEXPECTED_ERROR_MESSAGE } from '../lib/messages'
 import type { AuthFormProps } from '../types'
 
 export interface ForgotPasswordFormProps extends AuthFormProps {
@@ -34,19 +35,25 @@ export function ForgotPasswordForm({
     if (resetPath) callbackUrl.searchParams.set('next', resetPath)
     const emailRedirectTo = redirectTo ?? callbackUrl.toString()
 
-    const { error: authError } = await supabase.auth.resetPasswordForEmail(
-      email,
-      { redirectTo: emailRedirectTo }
-    )
+    try {
+      const { error: authError } = await supabase.auth.resetPasswordForEmail(
+        email,
+        { redirectTo: emailRedirectTo }
+      )
 
-    setLoading(false)
+      if (authError) {
+        setError(authError.message)
+        return
+      }
 
-    if (authError) {
-      setError(authError.message)
+      setSuccess(true)
+    } catch {
+      setError(UNEXPECTED_ERROR_MESSAGE)
       return
+    } finally {
+      setLoading(false)
     }
 
-    setSuccess(true)
     onSuccess?.()
   }
 

@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { UNEXPECTED_ERROR_MESSAGE } from '../lib/messages'
 
 export interface UpdatePasswordFormProps {
   /** Supabase browser client instance from consuming app */
@@ -73,15 +74,23 @@ export function UpdatePasswordForm({
     }
 
     setLoading(true)
-    const { error: authError } = await supabase.auth.updateUser({ password })
-    setLoading(false)
 
-    if (authError) {
-      setError(authError.message)
+    try {
+      const { error: authError } = await supabase.auth.updateUser({ password })
+
+      if (authError) {
+        setError(authError.message)
+        return
+      }
+
+      setSuccess(true)
+    } catch {
+      setError(UNEXPECTED_ERROR_MESSAGE)
       return
+    } finally {
+      setLoading(false)
     }
 
-    setSuccess(true)
     onSuccess?.()
   }
 

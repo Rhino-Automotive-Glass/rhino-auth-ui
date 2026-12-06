@@ -26,13 +26,20 @@ export function AuthLayout({
     <div className="relative min-h-screen flex items-center justify-center overflow-hidden">
       {/* Background Image */}
       <div className="absolute inset-0 z-0">
+        {/*
+          The background is the largest paint. loading/fetchPriority work on
+          Next.js 14 to 16; `priority` is deprecated in 16. The default quality
+          is used because Next.js 16 only allows qualities listed in each
+          app's next.config, and the overlay hides the difference.
+        */}
         <Image
           src={backgroundImage}
           alt={backgroundAlt}
           fill
+          sizes="100vw"
           className="object-cover object-center"
-          priority
-          quality={90}
+          loading="eager"
+          fetchPriority="high"
         />
         {/* Gradient Overlay */}
         <div className="absolute inset-0 bg-gradient-to-r from-blue-900/80 via-blue-800/70 to-blue-700/60" />
@@ -45,7 +52,7 @@ export function AuthLayout({
             {title}
           </h1>
           {subtitle && (
-            <p className="text-md text-blue-100">
+            <p className="text-base text-blue-100">
               {subtitle}
             </p>
           )}

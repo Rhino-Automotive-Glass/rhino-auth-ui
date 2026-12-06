@@ -115,4 +115,19 @@ describe('SignupForm', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Signup is disabled')
   })
+
+  it('recovers when the signup request throws', async () => {
+    const user = userEvent.setup()
+    const onSuccess = vi.fn()
+    const signUp = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'))
+    const client = { auth: { signUp } } as unknown as SupabaseClient
+    render(<SignupForm supabase={client} onSuccess={onSuccess} />)
+
+    await completeForm(user)
+    await user.click(screen.getByRole('button', { name: 'Create account' }))
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Create account' })).toBeEnabled()
+    expect(onSuccess).not.toHaveBeenCalled()
+  })
 })
