@@ -92,4 +92,23 @@ describe('UpdatePasswordForm', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Password rejected')
   })
+
+  it('recovers when the update request throws', async () => {
+    const user = userEvent.setup()
+    const onSuccess = vi.fn()
+    const getSession = vi.fn().mockResolvedValue({
+      data: { session: { access_token: 'token' } },
+      error: null,
+    })
+    const updateUser = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'))
+    const client = { auth: { getSession, updateUser } } as unknown as SupabaseClient
+    render(<UpdatePasswordForm supabase={client} onSuccess={onSuccess} />)
+
+    await completeForm(user)
+    await user.click(screen.getByRole('button', { name: 'Update password' }))
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Update password' })).toBeEnabled()
+    expect(onSuccess).not.toHaveBeenCalled()
+  })
 })

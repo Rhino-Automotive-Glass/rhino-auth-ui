@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, type FormEvent } from 'react'
+import { UNEXPECTED_ERROR_MESSAGE } from '../lib/messages'
 import type { AuthFormProps } from '../types'
 
 export interface SignupFormProps extends AuthFormProps {
@@ -44,23 +45,29 @@ export function SignupForm({
     const emailRedirectTo =
       redirectTo ?? `${window.location.origin}/auth/callback`
 
-    const { data, error: authError } = await supabase.auth.signUp({
-      email,
-      password,
-      options: {
-        emailRedirectTo,
-      },
-    })
+    try {
+      const { data, error: authError } = await supabase.auth.signUp({
+        email,
+        password,
+        options: {
+          emailRedirectTo,
+        },
+      })
 
-    setLoading(false)
+      if (authError) {
+        setError(authError.message)
+        return
+      }
 
-    if (authError) {
-      setError(authError.message)
+      setConfirmationRequired(!data.session)
+      setSuccess(true)
+    } catch {
+      setError(UNEXPECTED_ERROR_MESSAGE)
       return
+    } finally {
+      setLoading(false)
     }
 
-    setConfirmationRequired(!data.session)
-    setSuccess(true)
     onSuccess?.()
   }
 

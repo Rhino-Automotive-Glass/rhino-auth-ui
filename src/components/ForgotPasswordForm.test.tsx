@@ -92,4 +92,19 @@ describe('ForgotPasswordForm', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Email rate limit exceeded')
   })
+
+  it('recovers when the reset request throws', async () => {
+    const user = userEvent.setup()
+    const onSuccess = vi.fn()
+    const resetPasswordForEmail = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'))
+    const client = { auth: { resetPasswordForEmail } } as unknown as SupabaseClient
+    render(<ForgotPasswordForm supabase={client} onSuccess={onSuccess} />)
+
+    await user.type(screen.getByLabelText('Email'), 'user@example.com')
+    await user.click(screen.getByRole('button', { name: 'Send reset link' }))
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Send reset link' })).toBeEnabled()
+    expect(onSuccess).not.toHaveBeenCalled()
+  })
 })

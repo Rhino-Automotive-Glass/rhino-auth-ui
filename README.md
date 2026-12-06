@@ -9,7 +9,7 @@ Exports `AuthLayout`, `LoginForm`, `SignupForm`, `ForgotPasswordForm`, and `Upda
 - Next.js 14 or newer
 - React 18 or 19
 - Tailwind CSS 4
-- `@supabase/ssr` and `@supabase/supabase-js` 2.x
+- `@supabase/supabase-js` 2.x, plus `@supabase/ssr` in the app for its own browser and server clients
 - A production SMTP provider for signup confirmation and password recovery emails
 
 Never expose a Supabase secret or `service_role` key in browser code. Use a publishable key, or a legacy `anon` key when migrating an existing project.
@@ -89,6 +89,8 @@ export default function LoginPage() {
 
 Successful login performs a full-page navigation to `redirectTo`. Pass `onSuccess` when the app needs custom navigation instead.
 
+Only same-origin destinations are followed. Another origin, `//host`, or a `javascript:` URL falls back to `/`, so passing a `?next=` query value through is safe.
+
 ### Signup
 
 ```tsx
@@ -108,8 +110,6 @@ export default function SignupPage() {
 
 ### Forgot password
 
-For Supabase's PKCE/default confirmation link flow, provide the page that renders `UpdatePasswordForm`:
-
 ```tsx
 'use client'
 
@@ -119,18 +119,13 @@ import { createClient } from '@/lib/supabase-browser'
 export default function ForgotPasswordPage() {
   const supabase = createClient()
 
-  return (
-    <ForgotPasswordForm
-      supabase={supabase}
-      resetPath="/reset-password"
-    />
-  )
+  return <ForgotPasswordForm supabase={supabase} />
 }
 ```
 
-This sends users to `/auth/callback?next=/reset-password`. The callback exchanges the PKCE code, stores the recovery session in cookies, then follows the validated `next` path.
+The reset email links to `${origin}/auth/callback`. The callback verifies the token, stores the recovery session in cookies, and sends `type=recovery` links to `/reset-password`, which renders `UpdatePasswordForm`.
 
-Existing apps with custom token-hash email templates can omit `resetPath`. Their callback can route `type=recovery` directly to `/reset-password`.
+`resetPath` is only for projects whose Reset Password template still uses Supabase's default `{{ .ConfirmationURL }}` (PKCE code links). It adds `?next=<resetPath>` to the callback URL. Do not pass it with token-hash templates (`{{ .RedirectTo }}?token_hash=…`): the template appends its own `?`, the link ends up with two query strings, and recovery fails. The Rhino apps share token-hash templates, so they never pass it.
 
 ### Update password
 
@@ -161,7 +156,7 @@ Use the same `minLength` for signup and password update. It must be at least the
 
 ## Auth callback
 
-Create `app/auth/callback/route.ts`. This example accepts PKCE codes and optional token-hash email templates, rejects unsafe redirects, and always sends recovery links to the password update page.
+Create `app/auth/callback/route.ts`. This example verifies token-hash links and PKCE codes, follows only same-origin `next` paths, and always sends recovery links to the password update page. Failed links go to `/login?error=<code>`. The login page must map that code to a fixed message and never render the raw value: anyone can craft a `/login?error=…` link.
 
 ```ts
 import { createServerClient } from '@supabase/ssr'
@@ -179,17 +174,27 @@ const VALID_OTP_TYPES: EmailOtpType[] = [
   'email',
 ]
 
-function getSafeNextPath(value: string | null) {
-  if (
-    !value ||
-    !value.startsWith('/') ||
-    value.startsWith('//') ||
-    value.startsWith('/\\')
-  ) {
+/**
+ * Same-origin paths only. Parse first, then compare origins: prefix checks
+ * such as startsWith('//') miss "/\t/evil.example", which the URL parser
+ * turns into "//evil.example".
+ */
+function safeNextPath(value: string | null, origin: string) {
+  if (!value) return '/'
+
+  try {
+    const url = new URL(value, origin)
+    if (url.origin !== origin) return '/'
+    return `${url.pathname}${url.search}${url.hash}`
+  } catch {
     return '/'
   }
+}
 
-  return value
+function redirectToLogin(origin: string, code: 'link_invalid' | 'link_incomplete') {
+  const url = new URL('/login', origin)
+  url.searchParams.set('error', code)
+  return NextResponse.redirect(url)
 }
 
 async function createClient() {
@@ -213,43 +218,48 @@ async function createClient() {
 
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url)
-  const next = getSafeNextPath(searchParams.get('next'))
+  const next = safeNextPath(searchParams.get('next'), origin)
   const code = searchParams.get('code')
   const tokenHash = searchParams.get('token_hash')
   const type = searchParams.get('type')
 
-  if (searchParams.has('error')) {
-    return NextResponse.redirect(`${origin}/auth/error`)
-  }
+  // Expired or rejected links report themselves with these and no token.
+  if (searchParams.has('error')) return redirectToLogin(origin, 'link_invalid')
 
-  const supabase = await createClient()
+  if (tokenHash && type) {
+    if (!VALID_OTP_TYPES.includes(type as EmailOtpType)) {
+      return redirectToLogin(origin, 'link_invalid')
+    }
 
-  if (tokenHash && type && VALID_OTP_TYPES.includes(type as EmailOtpType)) {
+    const supabase = await createClient()
     const { error } = await supabase.auth.verifyOtp({
       token_hash: tokenHash,
       type: type as EmailOtpType,
     })
+    if (error) return redirectToLogin(origin, 'link_invalid')
 
-    if (!error) {
-      const destination = type === 'recovery' ? '/reset-password' : next
-      return NextResponse.redirect(new URL(destination, origin))
-    }
+    // A recovery session still has to choose a password.
+    const destination = type === 'recovery' ? '/reset-password' : next
+    return NextResponse.redirect(new URL(destination, origin))
   }
 
   if (code) {
+    const supabase = await createClient()
     const { error } = await supabase.auth.exchangeCodeForSession(code)
-    if (!error) return NextResponse.redirect(new URL(next, origin))
+    if (error) return redirectToLogin(origin, 'link_invalid')
+
+    return NextResponse.redirect(new URL(next, origin))
   }
 
-  return NextResponse.redirect(`${origin}/auth/error`)
+  return redirectToLogin(origin, 'link_incomplete')
 }
 ```
 
 Initialize server clients inside request handlers. Do not store user-specific Supabase clients in module scope on Vercel.
 
-## Token-hash email templates
+## Email templates
 
-Token-hash templates are optional when using PKCE. Apps that use them should send email links to the callback route:
+Link each template to the callback with a token hash, for example:
 
 ```text
 {{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=email
@@ -261,7 +271,9 @@ For Reset Password, use:
 {{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=recovery
 ```
 
-When using these templates, omit `resetPath` from `ForgotPasswordForm`; the callback identifies `type=recovery` and routes to `/reset-password`.
+`{{ .RedirectTo }}` is the callback URL the form sent, so each link returns to the app that sent it. Unlike a PKCE code, a token hash also works when the link is opened in a different browser from the one that requested it. Omit `resetPath` with these templates; the callback routes `type=recovery` to `/reset-password`.
+
+Templates that use `{{ .SiteURL }}` send every app's users to the one app at the Site URL.
 
 ## Vercel and Supabase configuration
 
@@ -335,20 +347,24 @@ Form-specific behavior:
 
 | Component | Prop/default | Behavior |
 | --- | --- | --- |
-| `LoginForm` | `redirectTo="/"` | Destination after login when `onSuccess` is absent |
+| `LoginForm` | `redirectTo="/"` | Same-origin destination after login when `onSuccess` is absent |
 | `SignupForm` | `minLength={8}` | Client password floor; email callback defaults to `${origin}/auth/callback` |
-| `ForgotPasswordForm` | `resetPath` optional | Adds validated post-callback destination for PKCE recovery |
+| `ForgotPasswordForm` | `resetPath` optional | Adds `?next=` for `{{ .ConfirmationURL }}` templates only; breaks token-hash templates |
 | `ForgotPasswordForm` | `redirectTo` optional | Overrides complete recovery email callback URL |
 | `UpdatePasswordForm` | `minLength={8}` | Client password floor |
 
 ## Verification and publishing
 
 ```bash
+npm run typecheck
 npm test
 npm run build
+npm run check:dist
 npm pack --dry-run
 ```
 
-Pushes to `main` run tests, build the package, then publish to GitHub Packages.
+`check:dist` loads the built package through its `exports` map with both `import` and `require`, and checks the `'use client'` directive, the stylesheet, and the type declarations.
+
+Pull requests run these checks. Pushes to `main` run them again, then publish only when `package.json` has a version that is not in GitHub Packages yet. Bump the version to release.
 
 Package access is restricted to Rhino Automotive Glass organization members and explicitly authorized users.
