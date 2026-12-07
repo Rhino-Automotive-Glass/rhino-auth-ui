@@ -446,6 +446,18 @@ Form-specific behavior:
 
 Input IDs, for end-to-end tests: `login-email`, `login-password`, `signup-email`, `signup-password`, `signup-confirm-password`, `forgot-email`, `new-password`, `confirm-new-password`, `change-current-password`, `change-new-password`, `change-confirm-password`.
 
+## Claude Code skill
+
+`skills/rhino-auth-ui/` is the Claude Code skill for integrating this package into Rhino apps: the standard every app follows, the shared Supabase project rules, a step-by-step integration and migration workflow, the flows to verify, and the page, callback and proxy files it copies into apps (`assets/`).
+
+The skill is used from the app repos, so install it as a personal skill, linked to this checkout:
+
+```bash
+ln -s ~/dev/rhino-auth-ui/skills/rhino-auth-ui ~/.claude/skills/rhino-auth-ui
+```
+
+Claude Code reads the skill from the link's target, so it follows the branch checked out here. Update the skill in the same pull request as the package change it describes. `npm run check:skill` typechecks its assets against the built package.
+
 ## Verification and publishing
 
 ```bash
@@ -453,6 +465,7 @@ npm run typecheck
 npm test
 npm run build
 npm run check:dist
+npm run check:skill
 npm pack --dry-run
 ```
 

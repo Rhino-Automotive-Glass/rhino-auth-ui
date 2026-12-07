@@ -22,6 +22,7 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run check:dist
+      - run: npm run check:skill
       - run: npm pack --dry-run
 
   # The peer range allows React 19; the dev dependencies pin 18. Run the
