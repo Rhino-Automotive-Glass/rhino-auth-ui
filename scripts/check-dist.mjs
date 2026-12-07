@@ -12,6 +12,7 @@ const pkg = JSON.parse(
 
 const COMPONENTS = [
   'AuthLayout',
+  'ChangePasswordForm',
   'ForgotPasswordForm',
   'LoginForm',
   'SignupForm',

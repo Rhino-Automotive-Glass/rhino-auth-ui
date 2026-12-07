@@ -2,7 +2,7 @@
 
 Reusable Supabase email-and-password authentication forms for Rhino Automotive Glass Next.js App Router projects.
 
-Exports `AuthLayout`, `LoginForm`, `SignupForm`, `ForgotPasswordForm`, and `UpdatePasswordForm`. Consuming apps own routing, Supabase clients, email templates, and authorization policy.
+Exports `AuthLayout`, `LoginForm`, `SignupForm`, `ForgotPasswordForm`, `UpdatePasswordForm`, and `ChangePasswordForm`. Consuming apps own routing, Supabase clients, email templates, and authorization policy.
 
 ## Requirements
 
@@ -125,7 +125,7 @@ export default function ForgotPasswordPage() {
 
 The reset email links to `${origin}/auth/callback`. The callback verifies the token, stores the recovery session in cookies, and sends `type=recovery` links to `/reset-password`, which renders `UpdatePasswordForm`.
 
-`resetPath` is only for projects whose Reset Password template still uses Supabase's default `{{ .ConfirmationURL }}` (PKCE code links). It adds `?next=<resetPath>` to the callback URL. Do not pass it with token-hash templates (`{{ .RedirectTo }}?token_hash=…`): the template appends its own `?`, the link ends up with two query strings, and recovery fails. The Rhino apps share token-hash templates, so they never pass it.
+`resetPath` is deprecated. It is only for projects whose Reset Password template still uses Supabase's default `{{ .ConfirmationURL }}` (PKCE code links). It adds `?next=<resetPath>` to the callback URL. Do not pass it with token-hash templates (`{{ .RedirectTo }}?token_hash=…`): the template appends its own `?`, the link ends up with two query strings, and recovery fails. The Rhino apps share token-hash templates, so they never pass it.
 
 ### Update password
 
@@ -152,7 +152,30 @@ export default function ResetPasswordPage() {
 
 `UpdatePasswordForm` checks for a session before showing the form. Expired, consumed, or cross-browser recovery links display an invalid-link state.
 
-Use the same `minLength` for signup and password update. It must be at least the Supabase project's configured minimum.
+Use the same `minLength` for signup, password update and password change. It must be at least the Supabase project's configured minimum.
+
+### Change password (signed-in users)
+
+`UpdatePasswordForm` finishes the email reset flow, and its messages talk about reset links. For a signed-in user changing their password, such as on an account settings page, use `ChangePasswordForm`:
+
+```tsx
+'use client'
+
+import { ChangePasswordForm } from '@rhino-automotive-glass/auth-ui'
+import { createClient } from '@/lib/supabase-browser'
+
+export default function AccountPasswordPage() {
+  const supabase = createClient()
+
+  return <ChangePasswordForm supabase={supabase} minLength={8} />
+}
+```
+
+It asks for the current password and sends it to Supabase as `current_password` with the new one. Supabase Auth checks it only when the project requires the current password on password updates (`UpdatePasswordRequireCurrentPassword` in Supabase Auth); enable that setting, or the field is not verified. Recovery sessions are exempt, so the email reset flow keeps working.
+
+Supabase error codes `current_password_mismatch` and `reauthentication_needed` (the project's secure password change setting, after 24 hours without signing in) and an expired session are shown as plain messages; other errors are shown as Supabase words them.
+
+Put the page behind the app's sign-in protection. The form does not check for a session first.
 
 ## Auth callback
 
@@ -323,6 +346,7 @@ import {
   SignupForm,
   ForgotPasswordForm,
   UpdatePasswordForm,
+  ChangePasswordForm,
 } from '@rhino-automotive-glass/auth-ui'
 
 import type {
@@ -331,6 +355,7 @@ import type {
   SignupFormProps,
   ForgotPasswordFormProps,
   UpdatePasswordFormProps,
+  ChangePasswordFormProps,
 } from '@rhino-automotive-glass/auth-ui'
 ```
 
@@ -349,9 +374,14 @@ Form-specific behavior:
 | --- | --- | --- |
 | `LoginForm` | `redirectTo="/"` | Same-origin destination after login when `onSuccess` is absent |
 | `SignupForm` | `minLength={8}` | Client password floor; email callback defaults to `${origin}/auth/callback` |
-| `ForgotPasswordForm` | `resetPath` optional | Adds `?next=` for `{{ .ConfirmationURL }}` templates only; breaks token-hash templates |
+| `ForgotPasswordForm` | `resetPath` optional, deprecated | Adds `?next=` for `{{ .ConfirmationURL }}` templates only; breaks token-hash templates |
 | `ForgotPasswordForm` | `redirectTo` optional | Overrides complete recovery email callback URL |
-| `UpdatePasswordForm` | `minLength={8}` | Client password floor |
+| `UpdatePasswordForm` | `minLength={8}` | Client password floor; recovery-link session required |
+| `ChangePasswordForm` | `minLength={8}` | Client password floor; sends `current_password` with the new password |
+
+`UpdatePasswordForm` and `ChangePasswordForm` take `supabase`, `onSuccess`, `className` and `minLength`, not `redirectTo`.
+
+Input IDs, for end-to-end tests: `login-email`, `login-password`, `signup-email`, `signup-password`, `signup-confirm-password`, `forgot-email`, `new-password`, `confirm-new-password`, `change-current-password`, `change-new-password`, `change-confirm-password`.
 
 ## Verification and publishing
 

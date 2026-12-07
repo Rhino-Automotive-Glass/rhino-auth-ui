@@ -23,3 +23,20 @@ jobs:
       - run: npm run build
       - run: npm run check:dist
       - run: npm pack --dry-run
+
+  # The peer range allows React 19; the dev dependencies pin 18. Run the
+  # typecheck and tests against 19 too, so neither major breaks unnoticed.
+  react-19:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - run: npm ci
+      - run: npm install --no-save react@19 react-dom@19 @types/react@19 @types/react-dom@19
+      - run: npm run typecheck
+      - run: npm test
