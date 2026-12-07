@@ -1,0 +1,131 @@
+// @vitest-environment node
+import { AuthApiError } from '@supabase/supabase-js'
+import { NextRequest } from 'next/server'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createAuthProxy, updateAuthSession } from './proxy'
+
+type CookieToSet = { name: string; value: string; options: Record<string, unknown> }
+
+// What the fake Supabase client does when the proxy refreshes the session.
+const auth = vi.hoisted(() => ({
+  claims: null as Record<string, unknown> | null,
+  error: null as unknown,
+  cookiesToSet: [] as CookieToSet[],
+  headers: undefined as Record<string, string> | undefined,
+}))
+
+vi.mock('@supabase/ssr', () => ({
+  createServerClient: (
+    _url: string,
+    _key: string,
+    { cookies }: { cookies: { setAll: (c: CookieToSet[], h?: Record<string, string>) => void } },
+  ) => ({
+    auth: {
+      async getClaims() {
+        if (auth.cookiesToSet.length) cookies.setAll(auth.cookiesToSet, auth.headers)
+        return { data: auth.claims ? { claims: auth.claims } : null, error: auth.error }
+      },
+    },
+  }),
+}))
+
+const OPTIONS = { supabaseUrl: 'https://abcd1234.supabase.co', supabaseKey: 'anon-key' }
+const ORIGIN = 'https://app.example.com'
+
+function request(path: string, cookie?: string) {
+  return new NextRequest(`${ORIGIN}${path}`, cookie ? { headers: { cookie } } : undefined)
+}
+
+describe('createAuthProxy', () => {
+  beforeEach(() => {
+    auth.claims = null
+    auth.error = null
+    auth.cookiesToSet = []
+    auth.headers = undefined
+  })
+
+  it('sends signed-out users on protected pages to /login', async () => {
+    const response = await createAuthProxy(OPTIONS)(request('/orders?page=2'))
+
+    expect(response.status).toBe(307)
+    expect(response.headers.get('location')).toBe(`${ORIGIN}/login`)
+    expect(response.headers.get('cache-control')).toBe('private, no-store')
+  })
+
+  it.each(['/login', '/signup', '/forgot-password', '/reset-password', '/auth/callback'])(
+    'lets signed-out users open %s',
+    async (path) => {
+      const response = await createAuthProxy(OPTIONS)(request(path))
+      expect(response.headers.get('location')).toBeNull()
+    },
+  )
+
+  it('sends signed-in users away from guest-only pages', async () => {
+    auth.claims = { sub: 'user-1' }
+    const response = await createAuthProxy(OPTIONS)(request('/login'))
+    expect(response.headers.get('location')).toBe(`${ORIGIN}/`)
+  })
+
+  it('lets signed-in users through, with refreshed cookies and cache headers', async () => {
+    auth.claims = { sub: 'user-1' }
+    auth.cookiesToSet = [{ name: 'sb-abcd1234-auth-token', value: 'fresh', options: { path: '/' } }]
+    auth.headers = { 'Cache-Control': 'private, no-cache, no-store, must-revalidate, max-age=0' }
+
+    const response = await createAuthProxy(OPTIONS)(request('/orders'))
+
+    expect(response.headers.get('location')).toBeNull()
+    expect(response.cookies.get('sb-abcd1234-auth-token')?.value).toBe('fresh')
+    expect(response.headers.get('cache-control')).toContain('no-store')
+  })
+
+  it('carries refreshed cookies onto a redirect', async () => {
+    auth.claims = { sub: 'user-1' }
+    auth.cookiesToSet = [{ name: 'sb-abcd1234-auth-token', value: 'fresh', options: { path: '/' } }]
+
+    const response = await createAuthProxy(OPTIONS)(request('/signup'))
+
+    expect(response.headers.get('location')).toBe(`${ORIGIN}/`)
+    expect(response.cookies.get('sb-abcd1234-auth-token')?.value).toBe('fresh')
+  })
+
+  it('protects only what isProtected selects', async () => {
+    const proxy = createAuthProxy({ ...OPTIONS, isProtected: (path) => path.startsWith('/admin') })
+
+    expect((await proxy(request('/catalog'))).headers.get('location')).toBeNull()
+    expect((await proxy(request('/admin'))).headers.get('location')).toBe(`${ORIGIN}/login`)
+  })
+})
+
+describe('updateAuthSession', () => {
+  beforeEach(() => {
+    auth.claims = null
+    auth.error = null
+    auth.cookiesToSet = []
+    auth.headers = undefined
+  })
+
+  it('clears auth cookies when the refresh token is unknown', async () => {
+    auth.error = new AuthApiError('Invalid Refresh Token: Refresh Token Not Found', 400, 'refresh_token_not_found')
+
+    const session = await updateAuthSession(
+      request(
+        '/orders',
+        'sb-abcd1234-auth-token.0=a; sb-abcd1234-auth-token.1=b; other=keep',
+      ),
+      OPTIONS,
+    )
+
+    expect(session.claims).toBeNull()
+    const cleared = session.response.cookies.getAll().map(({ name, value }) => [name, value])
+    expect(cleared).toEqual([
+      ['sb-abcd1234-auth-token.0', ''],
+      ['sb-abcd1234-auth-token.1', ''],
+    ])
+  })
+
+  it('returns the claims of a signed-in user', async () => {
+    auth.claims = { sub: 'user-1', email: 'user@example.com' }
+    const session = await updateAuthSession(request('/'), OPTIONS)
+    expect(session.claims).toEqual({ sub: 'user-1', email: 'user@example.com' })
+  })
+})

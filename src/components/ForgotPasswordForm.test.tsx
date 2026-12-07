@@ -108,3 +108,33 @@ describe('ForgotPasswordForm', () => {
     expect(onSuccess).not.toHaveBeenCalled()
   })
 })
+
+describe('ForgotPasswordForm with CAPTCHA', () => {
+  it('refuses to submit until the CAPTCHA is solved', async () => {
+    const user = userEvent.setup()
+    const { client, resetPasswordForEmail } = createSupabaseClient()
+    render(<ForgotPasswordForm supabase={client} captcha={{ token: null }} />)
+
+    await user.type(screen.getByLabelText('Email'), 'user@example.com')
+    await user.click(screen.getByRole('button', { name: 'Send reset link' }))
+
+    expect(resetPasswordForEmail).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent('Complete the CAPTCHA check first.')
+  })
+
+  it('sends the token and asks for a fresh one after the attempt', async () => {
+    const user = userEvent.setup()
+    const onUsed = vi.fn()
+    const { client, resetPasswordForEmail } = createSupabaseClient()
+    render(<ForgotPasswordForm supabase={client} captcha={{ token: 'captcha-token', onUsed }} />)
+
+    await user.type(screen.getByLabelText('Email'), 'user@example.com')
+    await user.click(screen.getByRole('button', { name: 'Send reset link' }))
+
+    expect(resetPasswordForEmail).toHaveBeenCalledWith('user@example.com', {
+      redirectTo: `${window.location.origin}/auth/callback`,
+      captchaToken: 'captcha-token',
+    })
+    expect(onUsed).toHaveBeenCalledOnce()
+  })
+})
