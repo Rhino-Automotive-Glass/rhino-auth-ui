@@ -184,9 +184,9 @@ export default function AccountPasswordPage() {
 }
 ```
 
-It asks for the current password and sends it to Supabase as `current_password` with the new one. Supabase Auth checks it only when the project requires the current password on password updates (`UpdatePasswordRequireCurrentPassword` in Supabase Auth); enable that setting, or the field is not verified. Recovery sessions are exempt, so the email reset flow keeps working.
+It asks for the current password and sends it to Supabase as `current_password` with the new one. Supabase Auth checks it only when the project requires the current password on password updates (Dashboard → Authentication → Sign In / Providers → Email → **Require current password when changing password**; `auth.email.require_current_password` in the CLI config). Enable it, or the field is not verified. Recovery sessions are exempt, so the email reset flow keeps working.
 
-Supabase error codes `current_password_mismatch` and `reauthentication_needed` (the project's secure password change setting, after 24 hours without signing in) and an expired session are shown as plain messages; other errors are shown as Supabase words them.
+Supabase error codes `current_password_invalid` (wrong current password; older servers say `current_password_mismatch`), `current_password_required` and `reauthentication_needed` (the project's secure password change setting, after 24 hours without signing in) and an expired session are shown as plain messages; other errors are shown as Supabase words them.
 
 Put the page behind the app's sign-in protection. The form does not check for a session first.
 

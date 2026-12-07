@@ -100,7 +100,12 @@ describe('ChangePasswordForm', () => {
   })
 
   it.each([
+    // Supabase Auth returns current_password_invalid for a wrong current
+    // password (seen on the hosted project); current_password_mismatch is the
+    // name in older docs, kept in case a server version sends it.
+    ['current_password_invalid', 'Your current password is incorrect.'],
     ['current_password_mismatch', 'Your current password is incorrect.'],
+    ['current_password_required', 'Enter your current password.'],
     ['reauthentication_needed', 'sign out and sign in again'],
   ])('explains Supabase error code %s', async (code, expected) => {
     const user = userEvent.setup()
