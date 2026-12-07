@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, type FormEvent } from 'react'
+import { AUTH_PATHS } from '../lib/auth-routes'
+import { CAPTCHA_REQUIRED_MESSAGE, captchaMissing, captchaOption } from '../lib/captcha'
 import { UNEXPECTED_ERROR_MESSAGE } from '../lib/messages'
 import type { AuthFormProps } from '../types'
 import { FormError, FormNotice, SubmitButton, TextField } from './ui'
@@ -26,6 +28,7 @@ export function ForgotPasswordForm({
   onSuccess,
   className = '',
   resetPath,
+  captcha,
 }: ForgotPasswordFormProps) {
   const [email, setEmail] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -35,18 +38,24 @@ export function ForgotPasswordForm({
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
     setError(null)
+
+    if (captchaMissing(captcha)) {
+      setError(CAPTCHA_REQUIRED_MESSAGE)
+      return
+    }
+
     setLoading(true)
 
     // Always send the callback URL explicitly, so the reset link returns to
     // the deployment that asked for it.
-    const callbackUrl = new URL('/auth/callback', window.location.origin)
+    const callbackUrl = new URL(AUTH_PATHS.callback, window.location.origin)
     if (resetPath) callbackUrl.searchParams.set('next', resetPath)
     const emailRedirectTo = redirectTo ?? callbackUrl.toString()
 
     try {
       const { error: authError } = await supabase.auth.resetPasswordForEmail(
         email,
-        { redirectTo: emailRedirectTo }
+        { redirectTo: emailRedirectTo, ...captchaOption(captcha) }
       )
 
       if (authError) {
@@ -60,6 +69,7 @@ export function ForgotPasswordForm({
       return
     } finally {
       setLoading(false)
+      captcha?.onUsed?.()
     }
 
     onSuccess?.()
@@ -90,6 +100,8 @@ export function ForgotPasswordForm({
         onChange={setEmail}
         placeholder="you@example.com"
       />
+
+      {captcha?.widget}
 
       <SubmitButton
         loading={loading}

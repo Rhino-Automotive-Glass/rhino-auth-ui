@@ -1,8 +1,11 @@
 'use client'
 
 import { useState, type FormEvent } from 'react'
+import { AUTH_PATHS, MIN_PASSWORD_LENGTH } from '../lib/auth-routes'
+import { CAPTCHA_REQUIRED_MESSAGE, captchaMissing, captchaOption } from '../lib/captcha'
 import { UNEXPECTED_ERROR_MESSAGE, validateNewPassword } from '../lib/messages'
 import type { AuthFormProps } from '../types'
+import { ResendConfirmation } from './ResendConfirmation'
 import { FormError, FormNotice, SubmitButton, TextField } from './ui'
 
 export interface SignupFormProps extends AuthFormProps {
@@ -15,7 +18,8 @@ export function SignupForm({
   redirectTo,
   onSuccess,
   className = '',
-  minLength = 8,
+  minLength = MIN_PASSWORD_LENGTH,
+  captcha,
 }: SignupFormProps) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -35,20 +39,20 @@ export function SignupForm({
       return
     }
 
-    setLoading(true)
+    if (captchaMissing(captcha)) {
+      setError(CAPTCHA_REQUIRED_MESSAGE)
+      return
+    }
 
-    // Always send the callback URL explicitly. The shared email templates
-    // build links from {{ .RedirectTo }}, so each deployment (production,
-    // Vercel preview, localhost) gets its own links back.
-    const emailRedirectTo =
-      redirectTo ?? `${window.location.origin}/auth/callback`
+    setLoading(true)
 
     try {
       const { data, error: authError } = await supabase.auth.signUp({
         email,
         password,
         options: {
-          emailRedirectTo,
+          emailRedirectTo: callbackUrl(),
+          ...captchaOption(captcha),
         },
       })
 
@@ -64,18 +68,44 @@ export function SignupForm({
       return
     } finally {
       setLoading(false)
+      captcha?.onUsed?.()
     }
 
     onSuccess?.()
   }
 
-  if (success) {
+  // Always send the callback URL explicitly. The shared email templates build
+  // links from {{ .RedirectTo }}, so each deployment (production, Vercel
+  // preview, localhost) gets its own links back.
+  function callbackUrl() {
+    return redirectTo ?? `${window.location.origin}${AUTH_PATHS.callback}`
+  }
+
+  if (success && !confirmationRequired) {
     return (
       <FormNotice tone="success" className={className}>
-        {confirmationRequired
-          ? 'Check your email for a confirmation link to complete your signup.'
-          : 'Your account is ready. You can continue.'}
+        Your account is ready. You can continue.
       </FormNotice>
+    )
+  }
+
+  if (success) {
+    return (
+      <div className={`space-y-4 w-full max-w-sm ${className}`}>
+        <p
+          role="status"
+          className="text-sm text-green-700 bg-green-50 border border-green-200 rounded-lg px-4 py-3"
+        >
+          Check your email for a confirmation link to complete your signup.
+        </p>
+        {captcha?.widget}
+        <ResendConfirmation
+          supabase={supabase}
+          email={email}
+          emailRedirectTo={callbackUrl()}
+          captcha={captcha}
+        />
+      </div>
     )
   }
 
@@ -115,6 +145,8 @@ export function SignupForm({
         onChange={setConfirmPassword}
         placeholder="••••••••"
       />
+
+      {captcha?.widget}
 
       <SubmitButton
         loading={loading}

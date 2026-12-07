@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { MIN_PASSWORD_LENGTH } from '../lib/auth-routes'
 import { UNEXPECTED_ERROR_MESSAGE, validateNewPassword } from '../lib/messages'
 import { FormError, FormNotice, SubmitButton, TextField } from './ui'
 
@@ -34,7 +35,7 @@ export function UpdatePasswordForm({
   supabase,
   onSuccess,
   className = '',
-  minLength = 8,
+  minLength = MIN_PASSWORD_LENGTH,
 }: UpdatePasswordFormProps) {
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')

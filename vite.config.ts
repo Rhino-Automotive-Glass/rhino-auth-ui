@@ -14,11 +14,15 @@ export default defineConfig({
   ],
   build: {
     lib: {
-      entry: resolve(__dirname, 'src/index.ts'),
+      entry: {
+        index: resolve(__dirname, 'src/index.ts'),
+        server: resolve(__dirname, 'src/server/index.ts'),
+      },
       formats: ['es', 'cjs'],
       // "type": "module" makes Node read every .js file as ESM, so the
       // CommonJS build needs the .cjs extension.
-      fileName: (format) => (format === 'es' ? 'index.js' : 'index.cjs'),
+      fileName: (format, entryName) =>
+        `${entryName}.${format === 'es' ? 'js' : 'cjs'}`,
     },
     rollupOptions: {
       external: [
@@ -28,18 +32,23 @@ export default defineConfig({
         'next',
         'next/image',
         'next/navigation',
+        'next/server',
+        '@supabase/ssr',
         '@supabase/supabase-js',
       ],
       output: {
         // Rollup drops the per-file 'use client' directives when it bundles,
-        // so restore it for the whole bundle: every export is a client
-        // component.
-        banner: "'use client';",
+        // so restore it for the client entry, whose exports are client
+        // components. The server entry must not have it: route handlers and
+        // proxies would get client references instead of functions.
+        banner: (chunk) =>
+          chunk.isEntry && chunk.name === 'index' ? "'use client';" : '',
         // next has no "exports" map, so Node's ESM loader (used by Vitest and
         // other unbundled tools in consuming apps) needs the file extension.
         paths: {
           'next/image': 'next/image.js',
           'next/navigation': 'next/navigation.js',
+          'next/server': 'next/server.js',
         },
       },
     },

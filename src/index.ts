@@ -9,4 +9,12 @@ export { UpdatePasswordForm } from './components/UpdatePasswordForm'
 export type { UpdatePasswordFormProps } from './components/UpdatePasswordForm'
 export { ChangePasswordForm } from './components/ChangePasswordForm'
 export type { ChangePasswordFormProps } from './components/ChangePasswordForm'
-export type { AuthFormProps } from './types'
+export { AuthCallbackError } from './components/AuthCallbackError'
+export type { AuthFormProps, CaptchaConfig } from './types'
+
+// Plain values for client pages. Server code (route handlers, proxy) imports
+// them from '@rhino-automotive-glass/auth-ui/server': this entry is a client
+// module, so a server component would get a client reference, not the value.
+export { AUTH_PATHS, MIN_PASSWORD_LENGTH } from './lib/auth-routes'
+export { AUTH_CALLBACK_ERRORS, authCallbackErrorMessage } from './lib/callback-errors'
+export type { AuthCallbackErrorCode } from './lib/callback-errors'

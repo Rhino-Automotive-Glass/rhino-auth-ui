@@ -4,59 +4,92 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { fileURLToPath } from 'node:url'
 
 const require = createRequire(import.meta.url)
 const pkg = JSON.parse(
   readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
 )
 
-const COMPONENTS = [
-  'AuthLayout',
-  'ChangePasswordForm',
-  'ForgotPasswordForm',
-  'LoginForm',
-  'SignupForm',
-  'UpdatePasswordForm',
-]
-
-function checkExports(label, mod) {
-  for (const name of COMPONENTS) {
-    assert.equal(
-      typeof mod[name],
-      'function',
-      `${label}: ${name} is ${typeof mod[name]}, expected a component function`,
-    )
-  }
+const ENTRIES = {
+  // Client entry: components, plus plain values for client pages.
+  '.': {
+    functions: [
+      'AuthCallbackError',
+      'AuthLayout',
+      'ChangePasswordForm',
+      'ForgotPasswordForm',
+      'LoginForm',
+      'SignupForm',
+      'UpdatePasswordForm',
+      'authCallbackErrorMessage',
+    ],
+    values: ['AUTH_CALLBACK_ERRORS', 'AUTH_PATHS', 'MIN_PASSWORD_LENGTH'],
+    useClient: true,
+  },
+  // Server entry: route handler and proxy helpers.
+  './server': {
+    functions: [
+      'authCallbackErrorMessage',
+      'createAuthCallbackHandler',
+      'createAuthProxy',
+      'getAuthRedirect',
+      'getAuthRedirectPath',
+      'isOpenAuthPath',
+      'safeRedirectPath',
+      'updateAuthSession',
+    ],
+    values: ['AUTH_CALLBACK_ERRORS', 'AUTH_PATHS', 'GUEST_ONLY_PATHS', 'MIN_PASSWORD_LENGTH'],
+    useClient: false,
+  },
 }
 
-// Self-reference by package name resolves through "exports", like an app does.
-checkExports('import', await import(pkg.name))
-checkExports('require', require(pkg.name))
+const USE_CLIENT = /^\s*(?:(['"])use strict\1;?\s*)?(['"])use client\2/
 
-// The components use hooks; Next.js must treat the bundle as a client module.
-// A directive only counts when it opens the file.
-for (const condition of ['import', 'require']) {
-  const entry = condition === 'require'
-    ? require.resolve(pkg.name)
-    : import.meta.resolve(pkg.name).replace('file://', '')
-  const source = readFileSync(entry, 'utf8')
-  assert.match(
-    source,
-    /^\s*(?:(['"])use strict\1;?\s*)?(['"])use client\2/,
-    `${entry} does not open with a 'use client' directive`,
-  )
+for (const [subpath, spec] of Object.entries(ENTRIES)) {
+  const specifier = subpath === '.' ? pkg.name : `${pkg.name}/${subpath.slice(2)}`
+
+  // Self-reference by package name resolves through "exports", like an app does.
+  for (const [label, mod] of [
+    ['import', await import(specifier)],
+    ['require', require(specifier)],
+  ]) {
+    for (const name of spec.functions) {
+      assert.equal(typeof mod[name], 'function', `${label} ${specifier}: ${name} is ${typeof mod[name]}`)
+    }
+    for (const name of spec.values) {
+      assert.ok(mod[name] !== undefined, `${label} ${specifier}: ${name} is missing`)
+    }
+  }
+
+  // The client entry's components use hooks, so Next.js must treat it as a
+  // client module. The server entry must not be one: a route handler or proxy
+  // importing it would get client references instead of functions.
+  // A directive only counts when it opens the file.
+  for (const condition of ['import', 'require']) {
+    const entry = condition === 'require'
+      ? require.resolve(specifier)
+      : fileURLToPath(import.meta.resolve(specifier))
+    const source = readFileSync(entry, 'utf8')
+    if (spec.useClient) {
+      assert.match(source, USE_CLIENT, `${entry} does not open with a 'use client' directive`)
+    } else {
+      assert.doesNotMatch(source, USE_CLIENT, `${entry} must not be a client module`)
+      assert.doesNotMatch(source, /from ["']react["']|require\(["']react["']\)/, `${entry} must not import React`)
+    }
+  }
+
+  // Each entry point needs its own type declarations.
+  for (const condition of ['import', 'require']) {
+    const types = pkg.exports[subpath][condition]?.types
+    assert.ok(types, `exports["${subpath}"].${condition}.types is missing`)
+    readFileSync(new URL(`../${types}`, import.meta.url), 'utf8')
+  }
 }
 
 // Tailwind resolves the stylesheet with the "style" condition; bundlers
 // importing it from JS use "import"/"require". Both must find it.
 const stylesheet = require.resolve(`${pkg.name}/styles.css`)
 assert.match(readFileSync(stylesheet, 'utf8'), /@source/)
-
-// Each entry point needs its own type declarations.
-for (const condition of ['import', 'require']) {
-  const types = pkg.exports['.'][condition]?.types
-  assert.ok(types, `exports["."].${condition}.types is missing`)
-  readFileSync(new URL(`../${types}`, import.meta.url), 'utf8')
-}
 
 console.log(`${pkg.name}@${pkg.version}: dist OK`)

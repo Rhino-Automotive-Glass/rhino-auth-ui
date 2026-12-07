@@ -133,3 +133,90 @@ describe('LoginForm', () => {
     expect(navigateTo).not.toHaveBeenCalled()
   })
 })
+
+describe('LoginForm with CAPTCHA', () => {
+  it('refuses to submit until the CAPTCHA is solved', async () => {
+    const user = userEvent.setup()
+    const { client, signInWithPassword } = createSupabaseClient()
+    render(<LoginForm supabase={client} captcha={{ token: null, widget: <div>captcha widget</div> }} />)
+
+    expect(screen.getByText('captcha widget')).toBeInTheDocument()
+    await signIn(user)
+
+    expect(signInWithPassword).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent('Complete the CAPTCHA check first.')
+  })
+
+  it('sends the token and asks for a fresh one after the attempt', async () => {
+    const user = userEvent.setup()
+    const onUsed = vi.fn()
+    const { client, signInWithPassword } = createSupabaseClient({ message: 'Invalid login credentials' })
+    render(<LoginForm supabase={client} captcha={{ token: 'captcha-token', onUsed }} />)
+
+    await signIn(user)
+
+    expect(signInWithPassword).toHaveBeenCalledWith({
+      email: 'user@example.com',
+      password: 'password-123',
+      options: { captchaToken: 'captcha-token' },
+    })
+    expect(onUsed).toHaveBeenCalledOnce()
+  })
+})
+
+describe('LoginForm with an unconfirmed email', () => {
+  function createUnconfirmedClient(resendError: { message: string } | null = null) {
+    const signInWithPassword = vi.fn().mockResolvedValue({
+      data: { user: null, session: null },
+      error: { message: 'Email not confirmed', code: 'email_not_confirmed' },
+    })
+    const resend = vi.fn().mockResolvedValue({ data: {}, error: resendError })
+    return {
+      client: { auth: { signInWithPassword, resend } } as unknown as SupabaseClient,
+      resend,
+    }
+  }
+
+  it('explains the problem and resends the confirmation email', async () => {
+    const user = userEvent.setup()
+    const { client, resend } = createUnconfirmedClient()
+    render(<LoginForm supabase={client} />)
+
+    await signIn(user)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Confirm your email address')
+
+    await user.click(screen.getByRole('button', { name: 'Resend confirmation email' }))
+
+    expect(resend).toHaveBeenCalledWith({
+      type: 'signup',
+      email: 'user@example.com',
+      options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
+    })
+    expect(await screen.findByRole('status')).toHaveTextContent('a new link is on its way')
+  })
+
+  it('shows a resend error such as a rate limit', async () => {
+    const user = userEvent.setup()
+    const { client } = createUnconfirmedClient({
+      message: 'For security purposes, you can only request this after 42 seconds.',
+    })
+    render(<LoginForm supabase={client} />)
+
+    await signIn(user)
+    await user.click(await screen.findByRole('button', { name: 'Resend confirmation email' }))
+
+    expect(await screen.findByText(/only request this after 42 seconds/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Resend confirmation email' })).toBeEnabled()
+  })
+
+  it('does not offer a resend for other sign-in errors', async () => {
+    const user = userEvent.setup()
+    const { client } = createSupabaseClient({ message: 'Invalid login credentials' })
+    render(<LoginForm supabase={client} />)
+
+    await signIn(user)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Invalid login credentials')
+    expect(screen.queryByRole('button', { name: 'Resend confirmation email' })).not.toBeInTheDocument()
+  })
+})

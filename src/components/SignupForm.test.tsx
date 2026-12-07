@@ -131,3 +131,68 @@ describe('SignupForm', () => {
     expect(onSuccess).not.toHaveBeenCalled()
   })
 })
+
+describe('SignupForm extras', () => {
+  it('sends the CAPTCHA token with the signup', async () => {
+    const user = userEvent.setup()
+    const onUsed = vi.fn()
+    const { client, signUp } = createSupabaseClient()
+    render(<SignupForm supabase={client} captcha={{ token: 'captcha-token', onUsed }} />)
+
+    await completeForm(user)
+    await user.click(screen.getByRole('button', { name: 'Create account' }))
+
+    expect(signUp).toHaveBeenCalledWith({
+      email: 'user@example.com',
+      password: 'password-123',
+      options: {
+        emailRedirectTo: `${window.location.origin}/auth/callback`,
+        captchaToken: 'captcha-token',
+      },
+    })
+    expect(onUsed).toHaveBeenCalledOnce()
+  })
+
+  it('refuses to submit until the CAPTCHA is solved', async () => {
+    const user = userEvent.setup()
+    const { client, signUp } = createSupabaseClient()
+    render(<SignupForm supabase={client} captcha={{ token: null }} />)
+
+    await completeForm(user)
+    await user.click(screen.getByRole('button', { name: 'Create account' }))
+
+    expect(signUp).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent('Complete the CAPTCHA check first.')
+  })
+
+  it('offers to resend the confirmation email to the same callback', async () => {
+    const user = userEvent.setup()
+    const { client } = createSupabaseClient()
+    const resend = vi.fn().mockResolvedValue({ data: {}, error: null })
+    Object.assign(client.auth, { resend })
+    render(<SignupForm supabase={client} redirectTo="https://preview.example.com/auth/callback" />)
+
+    await completeForm(user)
+    await user.click(screen.getByRole('button', { name: 'Create account' }))
+    await user.click(await screen.findByRole('button', { name: 'Resend confirmation email' }))
+
+    expect(resend).toHaveBeenCalledWith({
+      type: 'signup',
+      email: 'user@example.com',
+      options: { emailRedirectTo: 'https://preview.example.com/auth/callback' },
+    })
+    expect(await screen.findByText(/a new link is on its way/)).toBeInTheDocument()
+  })
+
+  it('offers no resend when the account is already active', async () => {
+    const user = userEvent.setup()
+    const { client } = createSupabaseClient({ hasSession: true })
+    render(<SignupForm supabase={client} />)
+
+    await completeForm(user)
+    await user.click(screen.getByRole('button', { name: 'Create account' }))
+
+    expect(await screen.findByText(/account is ready/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Resend confirmation email' })).not.toBeInTheDocument()
+  })
+})
