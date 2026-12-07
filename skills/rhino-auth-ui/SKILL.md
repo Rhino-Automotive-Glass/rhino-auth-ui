@@ -21,6 +21,33 @@ accepts what those shared templates produce.
 the right page of the app that sent them, on localhost and on a Vercel preview.
 A successful build alone does not mean the flows work.
 
+## Before anything else: pre-check
+
+`~/.claude/skills/rhino-auth-ui` is a symlink into a checkout of the
+rhino-auth-ui repo, so these instructions come from whatever branch that
+checkout is on, while apps install the package from GitHub Packages. Confirm
+that the two match before you touch the app:
+
+```bash
+bash ~/.claude/skills/rhino-auth-ui/scripts/precheck.sh
+```
+
+It checks that the checkout is on `main`, not behind `origin/main`, with no
+local commits on `main`, and that the version at `HEAD` is published. It
+also reports uncommitted edits under `skills/`.
+
+- **`Result: OK`:** continue.
+- **`STOP` lines:** do not start. Show the user each STOP line with its fix and
+  wait. Do not switch branches, pull or reset the rhino-auth-ui checkout
+  unless the user asks you to: that changes the instructions you are reading
+  and can discard their work there. Once it is fixed, run the pre-check again
+  and re-read `~/.claude/skills/rhino-auth-ui/SKILL.md`, which may have changed.
+- **`WARN` lines:** report them and continue.
+- **Exception:** the user says they are testing an unreleased package version
+  from a branch. Continue, install the package from an `npm pack` tarball of
+  that branch, and open no app pull request that depends on the unpublished
+  version.
+
 ## Standard (decided once for every app; do not renegotiate per project)
 
 | Decision | Standard |
@@ -226,12 +253,35 @@ push to `main` runs them again and publishes to GitHub Packages only when the
 version is new, so bump the version in the PR, then raise every app to the
 same version.
 
-This skill lives in that repo at `skills/rhino-auth-ui/`;
-`~/.claude/skills/rhino-auth-ui` is a symlink to it, so it loads in every app
-and follows the branch checked out in `~/dev/rhino-auth-ui`. Change the skill
-in the same pull request as the package change it describes. `check:skill`
-typechecks the assets against the built package, so an asset that uses a
-renamed or removed export fails the pull request.
+### How this skill stays in sync
+
+- This skill lives in that repo at `skills/rhino-auth-ui/`, and
+  `~/.claude/skills/rhino-auth-ui` is a symlink to it. Every session on the
+  machine reads the files on disk in that checkout. There is no copy step:
+  uncommitted edits are live at once, and changes merged on GitHub arrive only
+  with `git pull`.
+- The checked-out branch decides which instructions every app session sees.
+  Keep that checkout on `main`, pulled; the pre-check enforces it.
+- `check:skill` typechecks the assets against the built package, so an asset
+  that uses a renamed or removed export fails the pull request. Nothing checks
+  this file's text: update it in the same pull request as the package change
+  it describes.
+
+### Changing the package
+
+1. Work in a separate worktree, not by switching the main checkout, which the
+   skill reads:
+   `git -C ~/dev/rhino-auth-ui worktree add -b <branch> ../rhino-auth-ui-<branch> origin/main`.
+2. In that worktree, change `src/`, bump the version in `package.json`, and
+   update `skills/rhino-auth-ui/` in the same pull request.
+3. To try the change in an app before release, install an `npm pack` tarball
+   from the worktree. Do not open app pull requests against an unpublished
+   version.
+4. Merge. The publish workflow releases the version only if it was bumped.
+   Then `git -C ~/dev/rhino-auth-ui pull --ff-only` on `main`, and
+   `git -C ~/dev/rhino-auth-ui worktree remove ../rhino-auth-ui-<branch>`.
+5. Raise every app to the new version in its own branch and pull request.
+   Apps on `^0.x.y` do not pick up a new minor version on their own.
 
 Apps integrated before 0.7.0 copied `app/auth/callback/route.ts`, the route
 classes and the callback error messages. Some copies kept a prefix-check

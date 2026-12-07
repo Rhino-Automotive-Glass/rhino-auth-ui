@@ -448,7 +448,15 @@ Input IDs, for end-to-end tests: `login-email`, `login-password`, `signup-email`
 
 ## Claude Code skill
 
-`skills/rhino-auth-ui/` is the Claude Code skill for integrating this package into Rhino apps: the standard every app follows, the shared Supabase project rules, a step-by-step integration and migration workflow, the flows to verify, and the page, callback and proxy files it copies into apps (`assets/`).
+`skills/rhino-auth-ui/` is the Claude Code skill for integrating this package into Rhino apps. It contains:
+
+- the standard every app follows;
+- the shared Supabase project rules;
+- a step-by-step integration and migration workflow, and the flows to verify;
+- a pre-check script;
+- the page, callback and proxy files it copies into apps (`assets/`).
+
+### Install
 
 The skill is used from the app repos, so install it as a personal skill, linked to this checkout:
 
@@ -456,7 +464,68 @@ The skill is used from the app repos, so install it as a personal skill, linked 
 ln -s ~/dev/rhino-auth-ui/skills/rhino-auth-ui ~/.claude/skills/rhino-auth-ui
 ```
 
-Claude Code reads the skill from the link's target, so it follows the branch checked out here. Update the skill in the same pull request as the package change it describes. `npm run check:skill` typechecks its assets against the built package.
+Run `/reload-skills`, or start a new session, if an open session does not list it.
+
+### Use
+
+Open Claude Code in an **app** repo, such as `~/dev/rhino-plan`, not here. Then either:
+
+- describe the task, and Claude loads the skill when it matches: "migrate this app to auth-ui 0.7.0", "add a change-password page", "reset links land in the wrong app", "users are stuck on Email not confirmed";
+- or call it by name: `/rhino-auth-ui migrate this app to 0.7.0`.
+
+Claude first runs the pre-check. It then surveys the app, installs the package and copies the assets. It updates the proxy and removes copied auth code, checks the Supabase dashboard without changing it, and verifies the flows. Its report says what passed and what you still need to do, such as Supabase settings or email flows it could not run.
+
+### How it stays in sync
+
+```text
+~/.claude/skills/rhino-auth-ui  ──symlink──▶  ~/dev/rhino-auth-ui/skills/rhino-auth-ui/
+                                               (files of the branch checked out here)
+```
+
+- There is no copy or build step. Claude reads `SKILL.md` and the assets from this checkout's working tree whenever it uses the skill, so uncommitted edits are live at once.
+- It follows this **local checkout**, not GitHub. Skill changes merged on GitHub reach you only after `git pull` here.
+- `npm run check:skill` (run in CI) typechecks the assets against the built package, so an asset that uses a renamed or removed export fails the pull request. It also syntax-checks the pre-check script. Nothing checks the text of `SKILL.md`: update it in the same pull request as the package change it describes.
+
+### Which branch
+
+Two repos are involved, on different branches:
+
+| Repo | Branch | Why |
+| --- | --- | --- |
+| The app being changed | A new feature branch | The skill's work becomes a pull request in that app |
+| This repo (`~/dev/rhino-auth-ui`) | `main`, pulled | Apps install the published package from GitHub Packages. The skill's instructions match it only when this checkout is on the `main` that was published |
+
+The package code apps use changes only when a version bump is merged to `main` and published. The skill's instructions change whenever this checkout changes branch. If this checkout is on a feature branch, every Claude session on the machine, in every app, reads that branch's instructions, which may describe a version no app can install yet. If you check out a commit from before the skill was added to the repo, the symlink points to nothing and the skill disappears.
+
+### Pre-check
+
+Before it touches an app, the skill runs:
+
+```bash
+bash ~/.claude/skills/rhino-auth-ui/scripts/precheck.sh
+```
+
+| Check | Result |
+| --- | --- |
+| This checkout is on `main` | STOP otherwise |
+| Not behind `origin/main` (it fetches first) | STOP otherwise |
+| No local commits on `main` that are not on `origin/main` | STOP otherwise |
+| The `package.json` version at `HEAD` is published (`npm view`; without a `read:packages` token, the publish workflow run for `HEAD`) | STOP otherwise |
+| Uncommitted changes under `skills/` | WARN: they are live in the skill |
+
+On a STOP, Claude reports the fix and waits. It does not switch branches or pull this checkout unless you ask. The one exception: you are deliberately testing an unreleased version, with an `npm pack` tarball.
+
+### Changing the package
+
+Keep this checkout on `main` for the skill, and do package work in a separate worktree:
+
+1. `git -C ~/dev/rhino-auth-ui worktree add -b <branch> ../rhino-auth-ui-<branch> origin/main`, then `npm ci` in the worktree.
+2. Change `src/`, bump the version in `package.json`, and update `skills/rhino-auth-ui/` in the same pull request.
+3. To try the change in an app before release, install an `npm pack` tarball from the worktree. Open no app pull request against an unpublished version.
+4. Merge. The publish workflow releases the version if it was bumped. Then `git -C ~/dev/rhino-auth-ui pull --ff-only`, and `git -C ~/dev/rhino-auth-ui worktree remove ../rhino-auth-ui-<branch>`.
+5. Raise every app to the new version, each in its own branch and pull request. On `0.x` versions, `^0.7.0` allows only `0.7.x`, so apps do not pick up `0.8.0` on their own.
+
+To develop the skill itself, you can work on a branch in the main checkout instead: you see your edits in app sessions immediately. Switch back to `main` when done; the pre-check stops the skill until you do.
 
 ## Verification and publishing
 
@@ -471,6 +540,6 @@ npm pack --dry-run
 
 `check:dist` loads both entries through the `exports` map with `import` and `require`, checks that the client entry opens with `'use client'` and that the server entry does not (and imports no React), and checks the stylesheet and the type declarations.
 
-Pull requests run these checks. Pushes to `main` run them again, then publish only when `package.json` has a version that is not in GitHub Packages yet. Bump the version to release.
+Pull requests run these checks. Pushes to `main` run them again, then publish only when `package.json` has a version that is not in GitHub Packages yet. Bump the version to release, then follow the rest of [Changing the package](#changing-the-package).
 
 Package access is restricted to Rhino Automotive Glass organization members and explicitly authorized users.
