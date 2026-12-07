@@ -1,6 +1,6 @@
 {
   "name": "@rhino-automotive-glass/auth-ui",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Shared Supabase email+password auth for Rhino Automotive Glass Next.js apps: forms, email callback and proxy helpers",
   "private": false,
   "type": "module",

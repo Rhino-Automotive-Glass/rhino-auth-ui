@@ -23,6 +23,9 @@ export interface ChangePasswordFormProps {
 // Supabase Auth error codes this form explains in its own words. Others are
 // shown as Supabase words them.
 const CHANGE_PASSWORD_ERRORS: Record<string, string> = {
+  // Wrong current password. The hosted Supabase Auth sends
+  // current_password_invalid; current_password_mismatch is the older name.
+  current_password_invalid: 'Your current password is incorrect.',
   current_password_mismatch: 'Your current password is incorrect.',
   current_password_required: 'Enter your current password.',
   reauthentication_needed:
