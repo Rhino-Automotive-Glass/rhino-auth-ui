@@ -218,18 +218,20 @@ yourself go on the report as user actions, never as passed.
 
 When an app needs behaviour that the package lacks, such as a new prop or label
 translation, change the package, not the app. The repo is
-`~/dev/rhino-auth-ui`.
-
-This skill lives in that repo at `skills/rhino-auth-ui/`;
-`~/.claude/skills/rhino-auth-ui` is a symlink to it, so it loads in every app.
-Change the skill in the same pull request as the package change it describes.
-`npm run check:skill` (run in CI) typechecks the assets against the built
-package, so an asset that uses a renamed or removed export fails the PR. Client components and their tests are in
+`~/dev/rhino-auth-ui`. Client components and their tests are in
 `src/components/`; the server entry (callback handler, proxy helpers) is in
 `src/server/`; values shared by both are in `src/lib/`. Pull requests run
-typecheck, tests (React 18 and 19), build and `check:dist`. A push to `main`
-runs them again and publishes to GitHub Packages only when the version is new,
-so bump the version in the PR, then raise every app to the same version.
+typecheck, tests (React 18 and 19), build, `check:dist` and `check:skill`. A
+push to `main` runs them again and publishes to GitHub Packages only when the
+version is new, so bump the version in the PR, then raise every app to the
+same version.
+
+This skill lives in that repo at `skills/rhino-auth-ui/`;
+`~/.claude/skills/rhino-auth-ui` is a symlink to it, so it loads in every app
+and follows the branch checked out in `~/dev/rhino-auth-ui`. Change the skill
+in the same pull request as the package change it describes. `check:skill`
+typechecks the assets against the built package, so an asset that uses a
+renamed or removed export fails the pull request.
 
 Apps integrated before 0.7.0 copied `app/auth/callback/route.ts`, the route
 classes and the callback error messages. Some copies kept a prefix-check
