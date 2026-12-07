@@ -27,6 +27,9 @@ jobs:
       - run: npm run build
       - run: npm run check:dist
 
+      # The repo's .npmrc sets //npm.pkg.github.com/:_authToken=${NPM_TOKEN},
+      # and npm reads it before the config setup-node writes. Without NPM_TOKEN,
+      # npm sends the literal "${NPM_TOKEN}" and the registry answers 401.
       # Only a version bump publishes. Other pushes to main (docs, CI) still
       # run the checks above, then skip instead of failing on an existing
       # version.
@@ -44,8 +47,10 @@ jobs:
           fi
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_PUBLISH_TOKEN || secrets.GITHUB_TOKEN }}
+          NPM_TOKEN: ${{ secrets.NPM_PUBLISH_TOKEN || secrets.GITHUB_TOKEN }}
 
       - if: steps.registry.outputs.publish == 'true'
         run: npm publish
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_PUBLISH_TOKEN || secrets.GITHUB_TOKEN }}
+          NPM_TOKEN: ${{ secrets.NPM_PUBLISH_TOKEN || secrets.GITHUB_TOKEN }}
