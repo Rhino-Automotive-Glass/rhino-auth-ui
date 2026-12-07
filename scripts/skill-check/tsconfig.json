@@ -1,0 +1,24 @@
+{
+  // Typechecks the rhino-auth-ui skill's assets against the built package
+  // (`npm run build` first), so the files the skill copies into apps keep
+  // matching the package API. The app's own modules are stubbed.
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "jsx": "react-jsx",
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "types": [],
+    "baseUrl": ".",
+    "paths": {
+      "@/app/lib/supabase/*": ["./stubs/supabase/*"],
+      "@/*": ["../../skills/rhino-auth-ui/assets/*"],
+      "@rhino-automotive-glass/auth-ui": ["../../dist/index.d.ts"],
+      "@rhino-automotive-glass/auth-ui/server": ["../../dist/server.d.ts"]
+    }
+  },
+  "include": ["./stubs/**/*", "../../skills/rhino-auth-ui/assets/**/*"]
+}

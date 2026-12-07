@@ -1,0 +1,237 @@
+---
+name: rhino-auth-ui
+description: Use when adding login, signup, forgot-password, reset-password or change-password pages to a Rhino Automotive Glass Next.js app, migrating an app's own auth forms or its hand-copied /auth/callback route, proxy/middleware session code or callback error messages to @rhino-automotive-glass/auth-ui and its /server entry, upgrading an app to a new auth-ui version, adding CAPTCHA to Rhino auth forms, auditing an app's auth-ui integration, or debugging Rhino auth problems such as email links landing in the wrong app, password-reset or invite links failing or showing "no longer valid", users stuck on "Email not confirmed", /auth/callback errors, unstyled auth forms, or npm install 401/404 from npm.pkg.github.com.
+---
+
+# Rhino auth-ui integration
+
+Every Rhino app gets the same auth surface: the same routes, the same callback,
+the same layout and the same proxy rules, built from
+`@rhino-automotive-glass/auth-ui` (forms) and
+`@rhino-automotive-glass/auth-ui/server` (callback handler, proxy helpers).
+The logic lives in the package, not in app copies, so a fix released in the
+package reaches every app with a version bump.
+
+**Core principle:** the apps share one Supabase project, so they share one Site
+URL, one Redirect URL allowlist and one set of email templates. Each app
+therefore sends its own callback URL with every email, and its callback route
+accepts what those shared templates produce.
+
+**Done means:** a signup email, a recovery email and a failed link all end on
+the right page of the app that sent them, on localhost and on a Vercel preview.
+A successful build alone does not mean the flows work.
+
+## Standard (decided once for every app; do not renegotiate per project)
+
+| Decision | Standard |
+| --- | --- |
+| Package | `@rhino-automotive-glass/auth-ui` 0.7.0 or newer, same version in every app (`npm view @rhino-automotive-glass/auth-ui version`). Needs `@supabase/supabase-js` 2.93+ and `@supabase/ssr` 0.8+ |
+| Pages | `/login`, `/forgot-password`, `/reset-password`, and `/signup` when the app allows self-signup |
+| Layout | `app/(auth)/layout.tsx` renders `AuthLayout` once. Pages render a heading, one form and links, and give the form `className="max-w-none"` |
+| Email callback | `app/auth/callback/route.ts` is `export const GET = createAuthCallbackHandler({ createClient })` from `/server`, with the app's server client factory. It verifies `token_hash` and PKCE `code`; `type=recovery` and `type=invite` always go to `/reset-password` |
+| `redirectTo` on `SignupForm` / `ForgotPasswordForm` | Omit it. The package default `${origin}/auth/callback` is the standard callback |
+| `resetPath` | Never pass it (see Shared Supabase project) |
+| Callback failures | The handler redirects to `/login?error=<code>`. The login page renders `<AuthCallbackError />` above `LoginForm`, which shows only the fixed message for the code |
+| Proxy | `createAuthProxy` from `/server`, or `updateAuthSession` + `getAuthRedirect` inside an app proxy that has its own logic. Never a hand-written copy of the session refresh or route classes |
+| Invites | Server code that sends invites (`auth.admin.inviteUserByEmail`) passes ``redirectTo: `${origin}/auth/callback` ``. The callback sends invited users to `/reset-password` to choose their first password |
+| Unconfirmed signups | Built in: `LoginForm` offers "Resend confirmation email" on `email_not_confirmed`, and `SignupForm` offers it after signup. Nothing to add in the app |
+| CAPTCHA | Off. Supabase CAPTCHA protection is project-wide, so it is enabled only after every app passes the `captcha` prop to `LoginForm`, `SignupForm` and `ForgotPasswordForm` (package README, "CAPTCHA") |
+| Change password | Optional `ChangePasswordForm` page behind sign-in (`assets/app/account/password/page.tsx`). Needs the Supabase setting that requires the current password, or the current password is not checked |
+| Password length | `MIN_PASSWORD_LENGTH` (8) from the package, re-exported by `app/lib/auth/constants.ts` and passed to `SignupForm`, `UpdatePasswordForm` and `ChangePasswordForm`. Raise it only if the production project's Auth minimum is above 8. Never lower it to match an old form or `supabase/config.toml`: `LoginForm` does not check length, so users with older, shorter passwords can still sign in |
+| After login | `<LoginForm redirectTo="/" />`, which does a full-page navigation so the proxy sees the new cookies |
+| Supabase client | The app's existing browser and server client factories with the anon or publishable key. Never the `service_role` key in browser code |
+| Background | `/parabrisas-medallones-van-camioneta-autobuses.webp` in `public/` |
+| Authorization | Stays in the app (roles, RBAC, "pending approval"). The package only authenticates. Self-signed-up users have no role |
+
+## Shared Supabase project
+
+- **Email templates** build links as
+  `{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=<type>`. The app's
+  callback URL is substituted for `{{ .RedirectTo }}`, so it must not contain a
+  query string. `resetPath` adds `?next=/reset-password`, which produces
+  `/auth/callback?next=/reset-password?token_hash=…`. That URL has no
+  `token_hash` parameter, and the link fails.
+- **The Redirect URL allowlist** must contain every origin of the app. If the
+  `redirectTo` origin is not allowed, Supabase silently uses the Site URL, which
+  belongs to a different Rhino app, and the user lands there.
+- **Templates, Site URL and SMTP are shared.** Changing one for one app changes
+  it for all of them. Read them; do not edit them.
+
+**Template gate.** Code comments in the apps disagree about the template shape.
+Some describe `{{ .SiteURL }}/api/auth/confirm?…`, so do not trust comments.
+Before you build anything, find out the real shape from one of these:
+
+- Dashboard → Authentication → Emails, read by you or by the user.
+- `GET https://api.supabase.com/v1/projects/<ref>/config/auth` with the user's access token, reading the `mailer_templates_*_content` fields.
+
+Then apply the condition that matches:
+
+- **The templates use `{{ .RedirectTo }}?token_hash=…`:** follow this skill as written.
+- **Any template uses `{{ .SiteURL }}` or `{{ .ConfirmationURL }}`:** stop. Report which templates use it. Links from those templates go to one app, or carry the token in a `#fragment` that no route handler can read. Fixing that is a decision across all the apps, and it belongs to the user.
+- **You cannot read the templates:** build to this skill. Add "verify email template shape" to the report as a blocking user action, and do not mark the email flows as passed.
+
+The same source shows `password_min_length`, the production Auth minimum used
+for `MIN_PASSWORD_LENGTH`.
+
+## Workflow
+
+### 1. Survey the app before writing anything
+
+Start on a clean working tree on a new branch. If `git status` shows unrelated
+changes, ask before mixing auth work into them.
+
+Record each of these. The assets use the import paths in the middle column,
+which match rhino-access and rhino-origin. In any other app, rewrite every
+asset import to that app's own path.
+
+| Find | Path in assets | Other layouts seen |
+| --- | --- | --- |
+| App root | `app/` (access) | `src/app/` (catalog, origin, plan) |
+| Browser client factory | `@/app/lib/supabase/client` | `@/lib/supabase/client` (plan), `@/lib/supabase-browser` (catalog) |
+| Server client factory (uses `cookies()`) | `@/app/lib/supabase/server` | `@/lib/supabase/server` |
+| Auth constants file (`SIGNUP_ENABLED`, `MIN_PASSWORD_LENGTH` re-export) | `@/app/lib/auth/constants` | Create it beside the Supabase clients |
+| Proxy | `proxy.ts` exporting `proxy` | Default export; `middleware.ts` exporting `middleware` (origin, and any app before Next 16) |
+
+Also note the following:
+
+- Next.js 14+, React 18/19 and Tailwind CSS 4 (`@import "tailwindcss"` in `globals.css`). Tailwind 3 does not work with the package.
+- `@theme` overrides of `blue` or `slate` in `globals.css`. The package uses those Tailwind colours, so an override recolours the forms. That is acceptable; check it visually. App classes such as `.btn` or `.input-base` do not affect the package.
+- Existing auth routes, such as `/api/auth/callback`, `/api/auth/confirm` or `/auth/error`, and any server code that passes `redirectTo` or `emailRedirectTo` to Supabase (signup actions, admin invites).
+- Local auth forms and server actions (`signIn`, `signUp`) that the package replaces.
+- E2E tests that select auth inputs (`#email`, `#password`) or depend on local form behaviour.
+- The app's UI language. Package labels are English; page headings and links belong to the app.
+
+### 2. Install
+
+1. Create `.npmrc`:
+   ```ini
+   @rhino-automotive-glass:registry=https://npm.pkg.github.com
+   //npm.pkg.github.com/:_authToken=${NPM_TOKEN}
+   ```
+2. For local installs, run `export NPM_TOKEN=$(gh auth token)`. The token needs `read:packages`; add it with `gh auth refresh -h github.com -s read:packages`. Then run `npm install @rhino-automotive-glass/auth-ui`.
+3. If any GitHub Actions workflow runs `npm ci` or `npm install`, give that step the token. This is an in-repo edit, so make it:
+   ```yaml
+   - run: npm ci
+     env:
+       NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+   ```
+4. Adding the `NPM_TOKEN` secret to the GitHub repo, and adding `NPM_TOKEN` to Vercel (Production, Preview and Development), are outward-facing changes. Ask the user first, or list them as user actions. Without the secret, CI and Vercel builds fail with a 401 from npm.pkg.github.com.
+5. In `globals.css`, put the package import directly after Tailwind. Without it, Tailwind does not scan the package and the forms render unstyled:
+   ```css
+   @import "tailwindcss";
+   @import "@rhino-automotive-glass/auth-ui/styles.css";
+   ```
+
+### 3. Copy the assets
+
+These assets are complete files. Copy each one to the same path in the app.
+Where the app already has a file at that path, replace it. Then rewrite the
+imports and the title strings.
+
+| Asset | Notes |
+| --- | --- |
+| `assets/app/lib/auth/constants.ts` | Merge into the app's constants file. Delete local copies of `AUTH_CALLBACK_ERRORS`, `authCallbackErrorMessage`, `GUEST_ONLY_PATHS`, `isOpenAuthPath` and `safeNextPath`; import them from the package if anything still needs them |
+| `assets/app/(auth)/layout.tsx` | Set `title` and `subtitle` to the app's existing name and tagline |
+| `assets/app/(auth)/login/page.tsx` | |
+| `assets/app/(auth)/signup/page.tsx` | Include only if the app allows self-signup; otherwise set `SIGNUP_ENABLED = false` |
+| `assets/app/(auth)/forgot-password/page.tsx` | |
+| `assets/app/(auth)/reset-password/page.tsx` | |
+| `assets/app/auth/callback/route.ts` | Rewrite only the `createClient` import to the app's server client factory |
+| `assets/proxy.ts` | Only when the app has no proxy; otherwise see step 4 |
+| `assets/app/account/password/page.tsx` | Optional. Move it to where the app keeps account settings |
+
+If the app has a page outside the `(auth)` group at the same path, such as
+`app/login/page.tsx`, move it. Two pages that resolve to the same route fail the
+build.
+
+### 4. Proxy
+
+The session refresh and the page-redirect decision come from
+`@rhino-automotive-glass/auth-ui/server`. Route classes:
+
+- **Guest-only** (`/login`, `/signup`, `/forgot-password`): signed-out users can open them; signed-in users go to `/`.
+- **Open** (`/auth/*`, `/reset-password`): reachable with or without a session. Email links arrive without a session, and a recovery session counts as signed in.
+- **Everything else** that the app protects: signed-out users go to `/login`.
+
+Then:
+
+- **The app's proxy only does auth** (it creates a Supabase client, calls `getUser`/`getClaims` and redirects): replace it with `assets/proxy.ts` (`createAuthProxy`). Keep the app's export style (`proxy` on Next 16, `middleware` in `middleware.ts` before that) and its public key variable name.
+- **The proxy has its own logic** (CORS, `OPTIONS`, Bearer-token auth, `/api/*` handling, roles): keep that logic and its order. Replace only its Supabase client setup and `getUser` call with `updateAuthSession(request, { supabaseUrl, supabaseKey })`, and its page-redirect block with `getAuthRedirect(request, session, options)`. Return `session.response` when nothing redirects. `session.claims?.sub` is the user ID for role checks.
+- **The app protects only some paths**, such as only `/admin`: pass `isProtected: (path) => path.startsWith('/admin')`.
+- The matcher stays in the app (Next.js reads `config` statically) and must exclude static images. Otherwise a redirecting proxy blocks the `AuthLayout` background on the login page.
+- Delete app helpers the package now covers, such as a hand-written `updateSession` or stale refresh-token cookie clearing (`refresh_token_not_found`).
+
+### 5. Migrate existing auth code (only when the app had its own)
+
+- Delete local `LoginForm` and `SignupForm` components, the `signIn` and `signUp` server actions, and the helpers that only they used. Keep `signOut`.
+- Point any server-side `redirectTo` or `emailRedirectTo` (admin invites, signup actions) at `${origin}/auth/callback`.
+- Replace a hand-written `app/auth/callback/route.ts` with the asset (`createAuthCallbackHandler`), and a login page `CallbackError` component with `<AuthCallbackError />`.
+- Keep old email-link routes (`/api/auth/confirm`, `/api/auth/callback`) for at least 24 hours after deploy, so links that were already sent still work. Record their removal as a follow-up and remove them from the proxy's public list at the same time.
+- An old `/auth/error` page becomes unused. Delete it, or leave it and say so.
+- Update the E2E selectors. The package IDs are `login-email`, `login-password`, `signup-email`, `signup-password`, `signup-confirm-password`, `forgot-email`, `new-password`, `confirm-new-password`, `change-current-password`, `change-new-password` and `change-confirm-password`. The buttons are "Sign in", "Create account", "Send reset link", "Update password", "Change password" and "Resend confirmation email". Supabase error text, such as "Invalid login credentials", is shown unchanged; "Email not confirmed" is replaced by "Confirm your email address before signing in…".
+- Remove test cases, not whole files, that exercise only deleted code, such as server-action errors on login or `NEXT_REDIRECT` flashes. List each removed case in the report.
+- Tests for old email-link routes: port each case to `/auth/callback` now. Expect `/login?error=link_invalid` or `link_incomplete` and the fixed messages, and expect `type=recovery` and `type=invite` to go to `/reset-password`. Add a case for `/login?error=<arbitrary text>` showing the generic message. The old tests stay until the old routes are deleted.
+
+### 6. Supabase dashboard (read-only unless the user approves)
+
+- **Authentication → URL Configuration → Redirect URLs** must contain `https://<production-domain>/**`, a preview pattern scoped to the Vercel project (`https://<project>-*-<team>.vercel.app/**`) and `http://localhost:3000/**`. Adding entries changes a shared project, so ask the user first.
+- **Authentication → Emails:** settled by the template gate in Shared Supabase project. Do not edit the templates.
+
+### 7. Verify
+
+Run the app's build, lint and tests. Then run these flows on localhost. When the
+flows are done, repeat at least the recovery flow on a preview deployment.
+
+| Flow | Expected |
+| --- | --- |
+| Signed out, open `/` | Redirected to `/login`, background visible, forms styled |
+| Wrong password | Supabase error shown in the form |
+| Correct password | Lands on `/`; opening `/login` now redirects to `/` |
+| Signed out, open `/forgot-password` | Page renders (not redirected) |
+| Request reset → email link | Link is `<this app>/auth/callback?token_hash=…&type=recovery` → `/reset-password` → new password → `/` |
+| Open the same recovery link again | `/login?error=link_invalid` with the fixed message |
+| Admin invite (if the app sends them) → email link | `/reset-password` → first password → `/` |
+| Sign in with an unconfirmed account | "Confirm your email address…" and a working "Resend confirmation email" |
+| `/login?error=anything-else` | Generic fixed message; the raw value is never displayed |
+| Signup (if enabled) → email link | Lands on `/`. The app's authorization handles a user with no role |
+
+Report what passed and what was not run. Email flows that you could not run
+yourself go on the report as user actions, never as passed.
+
+## Common mistakes
+
+| Mistake | Result | Standard |
+| --- | --- | --- |
+| `resetPath="/reset-password"` | Recovery link has two `?` and fails | Omit `resetPath`; the callback routes `type=recovery` |
+| Hand-written callback route or proxy | Drifts from the standard; earlier copies kept a bypassable `safeNextPath` | `createAuthCallbackHandler`, `createAuthProxy` / `updateAuthSession` + `getAuthRedirect` from `/server` |
+| Importing `MIN_PASSWORD_LENGTH` or other values from the main entry in server code | The main entry is a client module; a server component gets a client reference, not the value | Server code imports from `@rhino-automotive-glass/auth-ui/server` |
+| Enabling CAPTCHA in Supabase before every app sends tokens | Sign-in, signup and reset fail in the apps without the `captcha` prop | Ship `captcha` in all apps first |
+| Domain missing from Redirect URLs | Email links open a different Rhino app (the Site URL) | Allowlist production, preview and localhost |
+| `AuthLayout` in every page | Titles and backgrounds drift between pages | Render it once in `app/(auth)/layout.tsx` |
+| Proxy public list has only `/login` and `/signup` | `/forgot-password` and email links bounce to `/login` | Guest-only plus open route classes |
+| Rendering `searchParams.get('error')` text | Anyone can put their own text on the login page with a crafted link | `<AuthCallbackError />` |
+| Different `minLength` on signup and reset | Users can set passwords that sign-in or reset rejects | One `MIN_PASSWORD_LENGTH` |
+| Missing `styles.css` import | Unstyled forms | Import it after `tailwindcss` |
+| Editing a shared email template for one app | Breaks auth emails in every other app | Read-only; report mismatches |
+
+## Package changes
+
+When an app needs behaviour that the package lacks, such as a new prop or label
+translation, change the package, not the app. The repo is
+`~/dev/rhino-auth-ui`.
+
+This skill lives in that repo at `skills/rhino-auth-ui/`;
+`~/.claude/skills/rhino-auth-ui` is a symlink to it, so it loads in every app.
+Change the skill in the same pull request as the package change it describes.
+`npm run check:skill` (run in CI) typechecks the assets against the built
+package, so an asset that uses a renamed or removed export fails the PR. Client components and their tests are in
+`src/components/`; the server entry (callback handler, proxy helpers) is in
+`src/server/`; values shared by both are in `src/lib/`. Pull requests run
+typecheck, tests (React 18 and 19), build and `check:dist`. A push to `main`
+runs them again and publishes to GitHub Packages only when the version is new,
+so bump the version in the PR, then raise every app to the same version.
+
+Apps integrated before 0.7.0 copied `app/auth/callback/route.ts`, the route
+classes and the callback error messages. Some copies kept a prefix-check
+`safeNextPath` that `?next=/%09/evil.example` can bypass. When you touch such
+an app, replace the copies with the package (steps 3 to 5).
