@@ -37,7 +37,7 @@
   "scripts": {
     "build": "vite build && cp src/styles.css dist/styles.css && cp dist/index.d.ts dist/index.d.cts && cp dist/server.d.ts dist/server.d.cts",
     "check:dist": "node scripts/check-dist.mjs",
-    "check:skill": "tsc -p scripts/skill-check",
+    "check:skill": "tsc -p scripts/skill-check && bash -n skills/rhino-auth-ui/scripts/precheck.sh",
     "clean": "rm -rf dist",
     "test": "vitest run",
     "test:watch": "vitest",
