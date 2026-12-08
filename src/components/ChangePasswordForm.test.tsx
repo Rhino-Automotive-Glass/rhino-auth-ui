@@ -6,14 +6,34 @@ import { ChangePasswordForm } from './ChangePasswordForm'
 
 type FakeAuthError = { message: string; code?: string; name?: string }
 
-function createSupabaseClient(error: FakeAuthError | null = null) {
+type FakeUser = { id: string; email?: string; phone?: string }
+
+function createSupabaseClient(
+  error: FakeAuthError | null = null,
+  {
+    signInError = null,
+    user = { id: 'user-1', email: 'user@example.com' },
+    userError = null,
+  }: {
+    signInError?: FakeAuthError | null
+    user?: FakeUser | null
+    userError?: FakeAuthError | null
+  } = {},
+) {
+  const getUser = vi.fn().mockResolvedValue({ data: { user }, error: userError })
+  const signInWithPassword = vi.fn().mockResolvedValue({
+    data: signInError ? { user: null, session: null } : { user, session: {} },
+    error: signInError,
+  })
   const updateUser = vi.fn().mockResolvedValue({
     data: { user: error ? null : { id: 'user-1' } },
     error,
   })
 
   return {
-    client: { auth: { updateUser } } as unknown as SupabaseClient,
+    client: { auth: { getUser, signInWithPassword, updateUser } } as unknown as SupabaseClient,
+    getUser,
+    signInWithPassword,
     updateUser,
   }
 }
@@ -34,15 +54,22 @@ const submit = (user: ReturnType<typeof userEvent.setup>) =>
   user.click(screen.getByRole('button', { name: 'Change password' }))
 
 describe('ChangePasswordForm', () => {
-  it('sends the current password with the new one and reports success', async () => {
+  it('checks the current password by signing in, then sends it with the new one', async () => {
     const user = userEvent.setup()
     const onSuccess = vi.fn()
-    const { client, updateUser } = createSupabaseClient()
+    const { client, signInWithPassword, updateUser } = createSupabaseClient()
     render(<ChangePasswordForm supabase={client} onSuccess={onSuccess} />)
 
     await completeForm(user)
     await submit(user)
 
+    expect(signInWithPassword).toHaveBeenCalledWith({
+      email: 'user@example.com',
+      password: 'old-password-123',
+    })
+    expect(signInWithPassword.mock.invocationCallOrder[0]).toBeLessThan(
+      updateUser.mock.invocationCallOrder[0],
+    )
     expect(updateUser).toHaveBeenCalledWith({
       password: 'new-password-123',
       current_password: 'old-password-123',
@@ -99,6 +126,119 @@ describe('ChangePasswordForm', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('different from your current one')
   })
 
+  // Supabase Auth skips its current-password check for sessions that started
+  // from an email link (seen on the hosted project), so the form's own check
+  // is what stops a wrong current password there.
+  it('rejects a wrong current password without changing anything', async () => {
+    const user = userEvent.setup()
+    const onSuccess = vi.fn()
+    const { client, updateUser } = createSupabaseClient(null, {
+      signInError: { message: 'Invalid login credentials', code: 'invalid_credentials' },
+    })
+    render(<ChangePasswordForm supabase={client} onSuccess={onSuccess} />)
+
+    await completeForm(user)
+    await submit(user)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your current password is incorrect.')
+    expect(updateUser).not.toHaveBeenCalled()
+    expect(onSuccess).not.toHaveBeenCalled()
+  })
+
+  it('shows other sign-in errors unchanged and does not change the password', async () => {
+    const user = userEvent.setup()
+    const { client, updateUser } = createSupabaseClient(null, {
+      signInError: { message: 'Request rate limit reached', code: 'over_request_rate_limit' },
+    })
+    render(<ChangePasswordForm supabase={client} />)
+
+    await completeForm(user)
+    await submit(user)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Request rate limit reached')
+    expect(updateUser).not.toHaveBeenCalled()
+  })
+
+  it('checks a phone-only account with its phone number', async () => {
+    const user = userEvent.setup()
+    const { client, signInWithPassword, updateUser } = createSupabaseClient(null, {
+      user: { id: 'user-2', email: '', phone: '15550100' },
+    })
+    render(<ChangePasswordForm supabase={client} />)
+
+    await completeForm(user)
+    await submit(user)
+
+    expect(signInWithPassword).toHaveBeenCalledWith({
+      phone: '15550100',
+      password: 'old-password-123',
+    })
+    expect(updateUser).toHaveBeenCalled()
+  })
+
+  it.each([
+    ['there is no session', { user: null, userError: { message: 'Auth session missing!', name: 'AuthSessionMissingError' } }],
+    ['the account has neither email nor phone', { user: { id: 'user-3' } }],
+  ])('asks to sign in again when %s', async (_case, options) => {
+    const user = userEvent.setup()
+    const { client, signInWithPassword, updateUser } = createSupabaseClient(null, options)
+    render(<ChangePasswordForm supabase={client} />)
+
+    await completeForm(user)
+    await submit(user)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your session has expired.')
+    expect(signInWithPassword).not.toHaveBeenCalled()
+    expect(updateUser).not.toHaveBeenCalled()
+  })
+
+  it('reports a network failure while loading the account as a connection problem', async () => {
+    const user = userEvent.setup()
+    const { client, signInWithPassword, updateUser } = createSupabaseClient(null, {
+      user: null,
+      userError: { message: 'Failed to fetch', name: 'AuthRetryableFetchError' },
+    })
+    render(<ChangePasswordForm supabase={client} />)
+
+    await completeForm(user)
+    await submit(user)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong.')
+    expect(signInWithPassword).not.toHaveBeenCalled()
+    expect(updateUser).not.toHaveBeenCalled()
+  })
+
+  it('renders the CAPTCHA widget and refuses to submit without a token', async () => {
+    const user = userEvent.setup()
+    const { client, getUser, updateUser } = createSupabaseClient()
+    render(<ChangePasswordForm supabase={client} captcha={{ token: null, widget: <div>captcha widget</div> }} />)
+
+    expect(screen.getByText('captcha widget')).toBeInTheDocument()
+    await completeForm(user)
+    await submit(user)
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Complete the CAPTCHA check first.')
+    expect(getUser).not.toHaveBeenCalled()
+    expect(updateUser).not.toHaveBeenCalled()
+  })
+
+  it('sends the CAPTCHA token with the sign-in check and reports it used', async () => {
+    const user = userEvent.setup()
+    const onUsed = vi.fn()
+    const { client, signInWithPassword } = createSupabaseClient()
+    render(<ChangePasswordForm supabase={client} captcha={{ token: 'captcha-token', onUsed }} />)
+
+    await completeForm(user)
+    await submit(user)
+
+    expect(signInWithPassword).toHaveBeenCalledWith({
+      email: 'user@example.com',
+      password: 'old-password-123',
+      options: { captchaToken: 'captcha-token' },
+    })
+    expect(onUsed).toHaveBeenCalledOnce()
+  })
+
   it.each([
     // Supabase Auth returns current_password_invalid for a wrong current
     // password (seen on the hosted project); current_password_mismatch is the
@@ -146,11 +286,27 @@ describe('ChangePasswordForm', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Password is too weak')
   })
 
+  it('recovers when the sign-in check throws, and still reports the CAPTCHA token used', async () => {
+    const user = userEvent.setup()
+    const onUsed = vi.fn()
+    const { client, signInWithPassword, updateUser } = createSupabaseClient()
+    signInWithPassword.mockRejectedValue(new TypeError('Failed to fetch'))
+    render(<ChangePasswordForm supabase={client} captcha={{ token: 'captcha-token', onUsed }} />)
+
+    await completeForm(user)
+    await submit(user)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong.')
+    expect(updateUser).not.toHaveBeenCalled()
+    expect(onUsed).toHaveBeenCalledOnce()
+    expect(screen.getByRole('button', { name: 'Change password' })).toBeEnabled()
+  })
+
   it('recovers when the update request throws', async () => {
     const user = userEvent.setup()
     const onSuccess = vi.fn()
-    const updateUser = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'))
-    const client = { auth: { updateUser } } as unknown as SupabaseClient
+    const { client, updateUser } = createSupabaseClient()
+    updateUser.mockRejectedValue(new TypeError('Failed to fetch'))
     render(<ChangePasswordForm supabase={client} onSuccess={onSuccess} />)
 
     await completeForm(user)

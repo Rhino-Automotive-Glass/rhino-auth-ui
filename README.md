@@ -184,11 +184,36 @@ export default function AccountPasswordPage() {
 }
 ```
 
-It asks for the current password and sends it to Supabase as `current_password` with the new one. Supabase Auth checks it only when the project requires the current password on password updates (Dashboard → Authentication → Sign In / Providers → Email → **Require current password when changing password**; `auth.email.require_current_password` in the CLI config). Enable it, or the field is not verified. Recovery sessions are exempt, so the email reset flow keeps working.
+On submit, the form does three things:
 
-Supabase error codes `current_password_invalid` (wrong current password; older servers say `current_password_mismatch`), `current_password_required` and `reauthentication_needed` (the project's secure password change setting, after 24 hours without signing in) and an expired session are shown as plain messages; other errors are shown as Supabase words them.
+1. **Checks the current password itself.** It signs in with the signed-in user's email (or phone) and the current password. If that fails, nothing changes; a wrong password shows "Your current password is incorrect."
+2. **Sets the new password** with `updateUser`.
+3. **Sends the current password along** as `current_password`, so Supabase's own check applies too when the project has it on (Dashboard → Authentication → Sign In / Providers → Email → **Require current password when changing password**; `auth.email.require_current_password` in the CLI config).
 
-Put the page behind the app's sign-in protection. The form does not check for a session first.
+Supabase's check alone is not enough. It is skipped for sessions that started from an email link: signup confirmation, magic link and recovery. In such a session, Supabase accepts a wrong current password (seen on the hosted project in auth-ui 0.7.1).
+
+Side effects:
+
+- The sign-in replaces the browser's session with a fresh password session for the same user.
+- Supabase signs out the user's other sessions when the password changes.
+- In an account with MFA, the new session has to step up again.
+- An account that has never set a password has to use the email reset flow instead.
+
+The email reset flow (`UpdatePasswordForm`) is separate and does not ask for the current password.
+
+Errors are shown as follows:
+
+| Case | Message shown |
+| --- | --- |
+| Wrong current password (from the sign-in, or Supabase's `current_password_invalid`; older servers say `current_password_mismatch`) | "Your current password is incorrect." |
+| `current_password_required` | "Enter your current password." |
+| `reauthentication_needed` (the project's secure password change setting, after 24 hours without signing in) | Asks the user to sign out and sign in again |
+| Expired session | "Your session has expired…" |
+| Any other error | Supabase's own text |
+
+With CAPTCHA protection on, pass `captcha` (see CAPTCHA), because the check is a sign-in.
+
+Put the page behind the app's sign-in protection. Without a session, the form only reports that the session has expired.
 
 ## Auth callback
 
@@ -277,7 +302,7 @@ Import server helpers and constants from `/server` in route handlers and proxies
 
 ## CAPTCHA
 
-When the Supabase project has CAPTCHA protection on (Authentication → Attack Protection), every sign-in, signup, password recovery and confirmation resend must carry a token. `LoginForm`, `SignupForm` and `ForgotPasswordForm` take a `captcha` prop; bring the widget that matches the project's provider (hCaptcha or Cloudflare Turnstile):
+When the Supabase project has CAPTCHA protection on (Authentication → Attack Protection), every sign-in, signup, password recovery and confirmation resend must carry a token. `LoginForm`, `SignupForm`, `ForgotPasswordForm` and `ChangePasswordForm` (its current-password check is a sign-in) take a `captcha` prop; bring the widget that matches the project's provider (hCaptcha or Cloudflare Turnstile):
 
 ```tsx
 'use client'
@@ -318,7 +343,7 @@ export default function LoginPage() {
 
 With `captcha` set, the form refuses to submit until `token` is set. Without it, requests are unchanged.
 
-The Rhino apps share one Supabase project, so turning CAPTCHA protection on applies to all of them at once. Ship the `captcha` prop in every app's login, signup and forgot-password pages first, then enable it.
+The Rhino apps share one Supabase project, so turning CAPTCHA protection on applies to all of them at once. Ship the `captcha` prop in every app's login, signup, forgot-password and change-password pages first, then enable it.
 
 ## Email templates
 
@@ -429,7 +454,7 @@ Common form props:
 | `redirectTo` | `string` | Login destination or explicit email callback URL, depending on form |
 | `onSuccess` | `() => void` | Called after successful Supabase operation |
 | `className` | `string` | Extra wrapper classes |
-| `captcha` | `CaptchaConfig` | `{ token, widget?, onUsed? }`; login, signup and forgot-password forms |
+| `captcha` | `CaptchaConfig` | `{ token, widget?, onUsed? }`; login, signup, forgot-password and change-password forms |
 
 Form-specific behavior:
 
@@ -440,9 +465,9 @@ Form-specific behavior:
 | `ForgotPasswordForm` | `resetPath` optional, deprecated | Adds `?next=` for `{{ .ConfirmationURL }}` templates only; breaks token-hash templates |
 | `ForgotPasswordForm` | `redirectTo` optional | Overrides complete recovery email callback URL |
 | `UpdatePasswordForm` | `minLength={MIN_PASSWORD_LENGTH}` (8) | Client password floor; recovery-link session required |
-| `ChangePasswordForm` | `minLength={MIN_PASSWORD_LENGTH}` (8) | Client password floor; sends `current_password` with the new password |
+| `ChangePasswordForm` | `minLength={MIN_PASSWORD_LENGTH}` (8) | Client password floor; checks the current password with a sign-in, then sends it as `current_password` with the new one |
 
-`UpdatePasswordForm` and `ChangePasswordForm` take `supabase`, `onSuccess`, `className` and `minLength`, not `redirectTo`.
+`UpdatePasswordForm` and `ChangePasswordForm` take `supabase`, `onSuccess`, `className` and `minLength`, not `redirectTo`. `ChangePasswordForm` also takes `captcha`.
 
 Input IDs, for end-to-end tests: `login-email`, `login-password`, `signup-email`, `signup-password`, `signup-confirm-password`, `forgot-email`, `new-password`, `confirm-new-password`, `change-current-password`, `change-new-password`, `change-confirm-password`.
 

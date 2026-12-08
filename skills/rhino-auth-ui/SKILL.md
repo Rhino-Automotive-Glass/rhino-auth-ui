@@ -52,7 +52,7 @@ also reports uncommitted edits under `skills/`.
 
 | Decision | Standard |
 | --- | --- |
-| Package | `@rhino-automotive-glass/auth-ui` 0.7.0 or newer, same version in every app (`npm view @rhino-automotive-glass/auth-ui version`). Needs `@supabase/supabase-js` 2.93+ and `@supabase/ssr` 0.8+ |
+| Package | `@rhino-automotive-glass/auth-ui` 0.7.2 or newer, same version in every app (`npm view @rhino-automotive-glass/auth-ui version`). Needs `@supabase/supabase-js` 2.93+ and `@supabase/ssr` 0.8+ |
 | Pages | `/login`, `/forgot-password`, `/reset-password`, and `/signup` when the app allows self-signup |
 | Layout | `app/(auth)/layout.tsx` renders `AuthLayout` once. Pages render a heading, one form and links, and give the form `className="max-w-none"` |
 | Email callback | `app/auth/callback/route.ts` is `export const GET = createAuthCallbackHandler({ createClient })` from `/server`, with the app's server client factory. It verifies `token_hash` and PKCE `code`; `type=recovery` and `type=invite` always go to `/reset-password` |
@@ -62,8 +62,8 @@ also reports uncommitted edits under `skills/`.
 | Proxy | `createAuthProxy` from `/server`, or `updateAuthSession` + `getAuthRedirect` inside an app proxy that has its own logic. Never a hand-written copy of the session refresh or route classes |
 | Invites | Server code that sends invites (`auth.admin.inviteUserByEmail`) passes ``redirectTo: `${origin}/auth/callback` ``. The callback sends invited users to `/reset-password` to choose their first password |
 | Unconfirmed signups | Built in: `LoginForm` offers "Resend confirmation email" on `email_not_confirmed`, and `SignupForm` offers it after signup. Nothing to add in the app |
-| CAPTCHA | Off. Supabase CAPTCHA protection is project-wide, so it is enabled only after every app passes the `captcha` prop to `LoginForm`, `SignupForm` and `ForgotPasswordForm` (package README, "CAPTCHA") |
-| Change password | Optional `ChangePasswordForm` page behind sign-in (`assets/app/account/password/page.tsx`). Needs "Require current password when changing password" (Email provider settings) on in the shared project, or the current password is not checked. It was enabled on 2026-12-07 |
+| CAPTCHA | Off. Supabase CAPTCHA protection is project-wide, so it is enabled only after every app passes the `captcha` prop to `LoginForm`, `SignupForm`, `ForgotPasswordForm` and, where the app has one, `ChangePasswordForm` (package README, "CAPTCHA") |
+| Change password | Optional `ChangePasswordForm` page behind sign-in (`assets/app/account/password/page.tsx`). Use 0.7.2 or newer: the form checks the current password itself with a sign-in, because Supabase skips its own check for sessions that started from an email link. Keep "Require current password when changing password" (Email provider settings, enabled 2026-12-07) on as a second check |
 | Password length | `MIN_PASSWORD_LENGTH` (8) from the package, re-exported by `app/lib/auth/constants.ts` and passed to `SignupForm`, `UpdatePasswordForm` and `ChangePasswordForm`. Raise it only if the production project's Auth minimum is above 8. Never lower it to match an old form or `supabase/config.toml`: `LoginForm` does not check length, so users with older, shorter passwords can still sign in |
 | After login | `<LoginForm redirectTo="/" />`, which does a full-page navigation so the proxy sees the new cookies |
 | Supabase client | The app's existing browser and server client factories with the anon or publishable key. Never the `service_role` key in browser code |
@@ -232,7 +232,7 @@ yourself go on the report as user actions, never as passed.
 | `resetPath="/reset-password"` | Recovery link has two `?` and fails | Omit `resetPath`; the callback routes `type=recovery` |
 | Hand-written callback route or proxy | Drifts from the standard; earlier copies kept a bypassable `safeNextPath` | `createAuthCallbackHandler`, `createAuthProxy` / `updateAuthSession` + `getAuthRedirect` from `/server` |
 | Importing `MIN_PASSWORD_LENGTH` or other values from the main entry in server code | The main entry is a client module; a server component gets a client reference, not the value | Server code imports from `@rhino-automotive-glass/auth-ui/server` |
-| Enabling CAPTCHA in Supabase before every app sends tokens | Sign-in, signup and reset fail in the apps without the `captcha` prop | Ship `captcha` in all apps first |
+| Enabling CAPTCHA in Supabase before every app sends tokens | Sign-in, signup, reset and change password fail in the apps without the `captcha` prop | Ship `captcha` in all apps first |
 | Domain missing from Redirect URLs | Email links open a different Rhino app (the Site URL) | Allowlist production, preview and localhost |
 | `AuthLayout` in every page | Titles and backgrounds drift between pages | Render it once in `app/(auth)/layout.tsx` |
 | Proxy public list has only `/login` and `/signup` | `/forgot-password` and email links bounce to `/login` | Guest-only plus open route classes |
