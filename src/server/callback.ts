@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { AUTH_PATHS } from '../lib/auth-routes'
 import type { AuthCallbackErrorCode } from '../lib/callback-errors'
 import { safeRedirectPath } from '../lib/safe-redirect'
+import { allowSetPassword } from './set-password'
 
 const EMAIL_OTP_TYPES: readonly EmailOtpType[] = [
   'signup',
@@ -64,6 +65,10 @@ export interface AuthCallbackOptions {
  * codes (`?code=…`). Recovery and invite links go to the set-password page;
  * others go to the same-origin `next` parameter, or `/`. Failures go to
  * `/login?error=link_invalid|link_incomplete`.
+ *
+ * Links that lead to the set-password page also get a short-lived cookie for
+ * the user they signed in. The proxy (getAuthRedirect) opens that page to a
+ * signed-in user only while the cookie names them.
  */
 export function createAuthCallbackHandler(options: AuthCallbackOptions) {
   const resetPasswordPath = options.resetPasswordPath ?? AUTH_PATHS.resetPassword
@@ -105,7 +110,7 @@ export function createAuthCallbackHandler(options: AuthCallbackOptions) {
       }
 
       const supabase = await options.createClient()
-      const { error } = await supabase.auth.verifyOtp({
+      const { data, error } = await supabase.auth.verifyOtp({
         token_hash: tokenHash,
         type: type as EmailOtpType,
       })
@@ -121,15 +126,17 @@ export function createAuthCallbackHandler(options: AuthCallbackOptions) {
       }
 
       // `next` cannot skip choosing a password.
-      const destination = SET_PASSWORD_TYPES.includes(type as EmailOtpType)
-        ? resetPasswordPath
-        : next
-      return NextResponse.redirect(new URL(destination, origin))
+      if (SET_PASSWORD_TYPES.includes(type as EmailOtpType)) {
+        const response = NextResponse.redirect(new URL(resetPasswordPath, origin))
+        allowSetPassword(response, data.user?.id, origin)
+        return response
+      }
+      return NextResponse.redirect(new URL(next, origin))
     }
 
     if (code) {
       const supabase = await options.createClient()
-      const { error } = await supabase.auth.exchangeCodeForSession(code)
+      const { data, error } = await supabase.auth.exchangeCodeForSession(code)
 
       if (error) {
         return fail(origin, 'link_invalid', {
@@ -140,7 +147,15 @@ export function createAuthCallbackHandler(options: AuthCallbackOptions) {
         })
       }
 
-      return NextResponse.redirect(new URL(next, origin))
+      const destination = new URL(next, origin)
+      const response = NextResponse.redirect(destination)
+      // A PKCE recovery link continues to the set-password page through next
+      // (ForgotPasswordForm's deprecated resetPath). Only a link started in
+      // this browser can be exchanged, so next cannot grant this to a stranger.
+      if (destination.pathname === resetPasswordPath) {
+        allowSetPassword(response, data.user?.id, origin)
+      }
+      return response
     }
 
     return fail(origin, 'link_incomplete', { reason: 'missing_token', type })

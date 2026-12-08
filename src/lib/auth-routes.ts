@@ -23,8 +23,9 @@ export const GUEST_ONLY_PATHS: readonly string[] = [
 ]
 
 /**
- * Reachable with or without a session: email links arrive signed out, and a
- * recovery session counts as signed in.
+ * Reachable signed out: email links arrive without a session. Signed-in users
+ * may open `/reset-password` only with a session from a recovery or invite
+ * link (see getAuthRedirectPath).
  */
 export function isOpenAuthPath(pathname: string): boolean {
   return pathname.startsWith('/auth/') || pathname === AUTH_PATHS.resetPassword
@@ -41,22 +42,37 @@ export interface AuthRouteOptions {
   guestOnlyPaths?: readonly string[]
   /** Where signed-out users are sent. Default `/login`. */
   loginPath?: string
-  /** Where signed-in users on guest-only pages are sent. Default `/`. */
+  /**
+   * Where signed-in users on guest-only pages, or on `/reset-password` without
+   * a recovery or invite session, are sent. Default `/`.
+   */
   homePath?: string
 }
 
 /**
  * The page-redirect decision of a Rhino proxy: the path to send this request
  * to, or null to let it through.
+ *
+ * `canSetPassword` says the session came from a recovery or invite link.
+ * Only such a session may open `/reset-password`, which sets a password
+ * without asking for the current one. Any other signed-in user changes it on
+ * the account page (ChangePasswordForm). getAuthRedirect derives it from the
+ * cookie the auth callback sets.
  */
 export function getAuthRedirectPath(
   pathname: string,
   signedIn: boolean,
   options: AuthRouteOptions = {},
+  canSetPassword = false,
 ): string | null {
   const guestOnly = (options.guestOnlyPaths ?? GUEST_ONLY_PATHS).includes(pathname)
+  const home = options.homePath ?? AUTH_PATHS.home
 
-  if (signedIn) return guestOnly ? (options.homePath ?? AUTH_PATHS.home) : null
+  if (signedIn) {
+    if (guestOnly) return home
+    if (pathname === AUTH_PATHS.resetPassword && !canSetPassword) return home
+    return null
+  }
   if (guestOnly || isOpenAuthPath(pathname)) return null
 
   const isProtected = options.isProtected ? options.isProtected(pathname) : true

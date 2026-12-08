@@ -12,8 +12,14 @@ function setup({
   verifyError?: { message: string; code?: string; status?: number } | null
   exchangeError?: { message: string; code?: string; status?: number } | null
 } = {}) {
-  const verifyOtp = vi.fn().mockResolvedValue({ data: {}, error: verifyError })
-  const exchangeCodeForSession = vi.fn().mockResolvedValue({ data: {}, error: exchangeError })
+  // supabase-js returns { user, session } on success and nulls on failure.
+  const user = { id: 'user-1', email: 'user@example.com' }
+  const result = (error: unknown) =>
+    error
+      ? { data: { user: null, session: null }, error }
+      : { data: { user, session: { access_token: 'jwt', user } }, error: null }
+  const verifyOtp = vi.fn().mockResolvedValue(result(verifyError))
+  const exchangeCodeForSession = vi.fn().mockResolvedValue(result(exchangeError))
   const createClient = vi.fn(
     async () => ({ auth: { verifyOtp, exchangeCodeForSession } }) as unknown as SupabaseClient,
   )
@@ -119,7 +125,12 @@ describe('createAuthCallbackHandler', () => {
   it('honors custom login and reset paths', async () => {
     const createClient = async () =>
       ({
-        auth: { verifyOtp: vi.fn().mockResolvedValue({ error: null }) },
+        auth: {
+          verifyOtp: vi.fn().mockResolvedValue({
+            data: { user: { id: 'user-1' }, session: null },
+            error: null,
+          }),
+        },
       }) as unknown as SupabaseClient
     const GET = createAuthCallbackHandler({
       createClient,
@@ -130,5 +141,56 @@ describe('createAuthCallbackHandler', () => {
 
     expect(await call(GET, '?token_hash=h&type=recovery')).toBe(`${ORIGIN}/account/password`)
     expect(await call(GET, '')).toBe(`${ORIGIN}/sign-in?error=link_incomplete`)
+  })
+})
+
+// The proxy opens /reset-password to a signed-in user only while this cookie
+// names them, so a session that did not come from a recovery or invite link
+// cannot set a password there without the current one.
+describe('set-password cookie', () => {
+  async function setPasswordCookie(query: string, origin = ORIGIN) {
+    const { GET } = setup()
+    const response = await GET(new Request(`${origin}/auth/callback${query}`))
+    return response.cookies.get('rhino-auth-set-password')
+  }
+
+  it.each(['recovery', 'invite'])('is set for the user of a %s link', async (type) => {
+    expect(await setPasswordCookie(`?token_hash=h&type=${type}`)).toMatchObject({
+      value: 'user-1',
+      httpOnly: true,
+      secure: true,
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 1800,
+    })
+  })
+
+  it.each(['signup', 'email', 'magiclink', 'email_change'])(
+    'is not set for a %s link',
+    async (type) => {
+      expect(await setPasswordCookie(`?token_hash=h&type=${type}`)).toBeUndefined()
+    },
+  )
+
+  it('is not set when the recovery link is rejected', async () => {
+    const { GET } = setup({ verifyError: { message: 'Token has expired or is invalid' } })
+    const response = await GET(new Request(`${ORIGIN}/auth/callback?token_hash=h&type=recovery`))
+    expect(response.cookies.get('rhino-auth-set-password')).toBeUndefined()
+  })
+
+  it('is not marked Secure on plain http (localhost)', async () => {
+    const cookie = await setPasswordCookie('?token_hash=h&type=recovery', 'http://localhost:3000')
+    expect(cookie?.value).toBe('user-1')
+    expect(cookie?.secure).toBeFalsy()
+  })
+
+  // The deprecated resetPath flow: a PKCE recovery link continues to the
+  // set-password page through next.
+  it('is set for a PKCE link that continues to the set-password page', async () => {
+    expect((await setPasswordCookie('?code=pkce-1&next=/reset-password'))?.value).toBe('user-1')
+  })
+
+  it('is not set for a PKCE link that continues elsewhere', async () => {
+    expect(await setPasswordCookie('?code=pkce-1&next=/settings')).toBeUndefined()
   })
 })

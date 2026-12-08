@@ -163,7 +163,7 @@ export default function ResetPasswordPage() {
 }
 ```
 
-`UpdatePasswordForm` checks for a session before showing the form. Expired, consumed, or cross-browser recovery links display an invalid-link state.
+`UpdatePasswordForm` checks for a session before showing the form. Expired, consumed, or cross-browser recovery links display an invalid-link state. It sets the password without asking for the current one, so the proxy lets signed-in users reach `/reset-password` only from a recovery or invite link (see Proxy).
 
 Use the same `minLength` for signup, password update and password change. It must be at least the Supabase project's configured minimum.
 
@@ -190,7 +190,9 @@ On submit, the form does three things:
 2. **Sets the new password** with `updateUser`.
 3. **Sends the current password along** as `current_password`, so Supabase's own check applies too when the project has it on (Dashboard → Authentication → Sign In / Providers → Email → **Require current password when changing password**; `auth.email.require_current_password` in the CLI config).
 
-Supabase's check alone is not enough. It is skipped for sessions that started from an email link: signup confirmation, magic link and recovery. In such a session, Supabase accepts a wrong current password (seen on the hosted project in auth-ui 0.7.1).
+Supabase's own check is skipped for sessions that started from an email link (signup confirmation, magic link, recovery): in such a session it accepts a wrong current password (seen on the hosted project in auth-ui 0.7.1). The form's sign-in closes that gap for this form. It is a check in the browser, not a security boundary: whoever already holds the session can call Supabase Auth directly without it.
+
+The other in-app way to set a password, `/reset-password`, asks for no current password. Since 0.7.3 the proxy opens it to a signed-in user only right after a recovery or invite link (see Proxy), so a session from anything else cannot use it either.
 
 Side effects:
 
@@ -230,7 +232,7 @@ It handles:
 
 | Link | Result |
 | --- | --- |
-| `?token_hash=…&type=recovery` or `type=invite` | `verifyOtp`, then `/reset-password` to choose a password. `next` cannot skip this: an invited user has no password yet |
+| `?token_hash=…&type=recovery` or `type=invite` | `verifyOtp`, then `/reset-password` to choose a password, with the set-password cookie (see Proxy). `next` cannot skip this: an invited user has no password yet |
 | `?token_hash=…&type=signup` (or `email`, `magiclink`, `email_change`) | `verifyOtp`, then the same-origin `next` parameter, or `/` |
 | `?code=…` (PKCE) | `exchangeCodeForSession`, then `next` or `/` |
 | `?error=…` from Supabase, a rejected token or code, an unknown type | `/login?error=link_invalid` |
@@ -247,7 +249,8 @@ A Rhino proxy refreshes the Supabase session on every request and decides page r
 | Class | Paths | Signed out | Signed in |
 | --- | --- | --- | --- |
 | Guest-only | `/login`, `/signup`, `/forgot-password` | allowed | sent to `/` |
-| Open | `/auth/*`, `/reset-password` | allowed | allowed |
+| Open | `/auth/*` | allowed | allowed |
+| Set password | `/reset-password` | allowed (the form reports an invalid link) | allowed for 30 minutes after a recovery or invite link, for the user it signed in; otherwise sent to `/` |
 | Protected | everything else (or what `isProtected` selects) | sent to `/login` | allowed |
 
 An app whose proxy only does auth (`proxy.ts` on Next.js 16, `middleware.ts` exporting `middleware` before that):
@@ -296,7 +299,9 @@ export async function proxy(request: NextRequest) {
 
 `updateAuthSession` calls `supabase.auth.getClaims()`, which verifies the JWT locally when the project uses asymmetric signing keys. Refreshed cookies go on `session.response`, and redirects carry them. Cookies from a refresh token the server no longer knows (`refresh_token_not_found`) are cleared, so the user is plainly signed out. Redirects are sent with `Cache-Control: private, no-store`.
 
-Options: `isProtected`, `guestOnlyPaths`, `loginPath`, `homePath`. `getAuthRedirectPath(pathname, signedIn, options)` is the same decision as a pure function.
+`/reset-password` sets a password without asking for the current one, so a signed-in user may open it only while the `rhino-auth-set-password` cookie names them. `createAuthCallbackHandler` sets that cookie (httpOnly, 30 minutes) after a recovery or invite link, for the user the link signed in. An app that uses `getAuthRedirect` or `createAuthProxy` therefore needs the package callback too; with a hand-written one, recovery and invite links bounce to `/`.
+
+Options: `isProtected`, `guestOnlyPaths`, `loginPath`, `homePath`. `getAuthRedirectPath(pathname, signedIn, options, canSetPassword)` is the same decision as a pure function; `canSetPassword` is what `getAuthRedirect` reads from the cookie.
 
 Import server helpers and constants from `/server` in route handlers and proxies. The main entry is a client module: a server component importing a value from it gets a client reference, not the value.
 
