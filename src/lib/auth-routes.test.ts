@@ -16,10 +16,20 @@ describe('getAuthRedirectPath', () => {
     ['/login', true, '/'],
     ['/signup', true, '/'],
     ['/forgot-password', true, '/'],
-    ['/reset-password', true, null],
+    // Signed in, but not from a recovery or invite link: change the
+    // password on the account page, which asks for the current one.
+    ['/reset-password', true, '/'],
     ['/auth/callback', true, null],
   ] as const)('%s signed in=%s → %s', (pathname, signedIn, expected) => {
     expect(getAuthRedirectPath(pathname, signedIn)).toBe(expected)
+  })
+
+  it('opens the set-password page to a session from a recovery or invite link', () => {
+    expect(getAuthRedirectPath('/reset-password', true, {}, true)).toBeNull()
+  })
+
+  it('does not let set-password permission open guest-only pages', () => {
+    expect(getAuthRedirectPath('/login', true, {}, true)).toBe('/')
   })
 
   it('protects only what isProtected selects', () => {
@@ -33,6 +43,7 @@ describe('getAuthRedirectPath', () => {
     const options = { guestOnlyPaths: ['/sign-in'], loginPath: '/sign-in', homePath: '/dashboard' }
     expect(getAuthRedirectPath('/reports', false, options)).toBe('/sign-in')
     expect(getAuthRedirectPath('/sign-in', true, options)).toBe('/dashboard')
+    expect(getAuthRedirectPath('/reset-password', true, options)).toBe('/dashboard')
   })
 })
 

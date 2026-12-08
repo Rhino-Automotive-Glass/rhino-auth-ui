@@ -2,6 +2,7 @@ import { createServerClient } from '@supabase/ssr'
 import { isAuthApiError, type SupabaseClient } from '@supabase/supabase-js'
 import { NextResponse, type NextRequest } from 'next/server'
 import { getAuthRedirectPath, type AuthRouteOptions } from '../lib/auth-routes'
+import { canSetPassword } from './set-password'
 
 export interface AuthSessionOptions {
   /** `NEXT_PUBLIC_SUPABASE_URL` */
@@ -103,8 +104,10 @@ function clearAuthCookies(
 /**
  * The page-redirect decision for a session from updateAuthSession: a redirect
  * response, or null to let the request through. Signed-out users on protected
- * paths go to `/login`; signed-in users on guest-only paths go to `/`;
- * `/auth/*` and `/reset-password` are always open.
+ * paths go to `/login`; signed-in users on guest-only paths go to `/`.
+ * `/auth/*` is always open. `/reset-password` is open to signed-out users and
+ * to the user a recovery or invite link just signed in (the auth callback's
+ * cookie); other signed-in users go to `/`.
  */
 export function getAuthRedirect(
   request: NextRequest,
@@ -115,6 +118,7 @@ export function getAuthRedirect(
     request.nextUrl.pathname,
     session.claims !== null,
     options,
+    canSetPassword(request, session.claims?.sub),
   )
   if (!path) return null
 

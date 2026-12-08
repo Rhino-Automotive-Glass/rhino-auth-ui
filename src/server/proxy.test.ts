@@ -66,6 +66,28 @@ describe('createAuthProxy', () => {
     expect(response.headers.get('location')).toBe(`${ORIGIN}/`)
   })
 
+  it('sends signed-in users away from /reset-password without the set-password cookie', async () => {
+    auth.claims = { sub: 'user-1' }
+    const response = await createAuthProxy(OPTIONS)(request('/reset-password'))
+    expect(response.headers.get('location')).toBe(`${ORIGIN}/`)
+  })
+
+  it('opens /reset-password when the set-password cookie names the signed-in user', async () => {
+    auth.claims = { sub: 'user-1' }
+    const response = await createAuthProxy(OPTIONS)(
+      request('/reset-password', 'rhino-auth-set-password=user-1'),
+    )
+    expect(response.headers.get('location')).toBeNull()
+  })
+
+  it('ignores a set-password cookie for another user', async () => {
+    auth.claims = { sub: 'user-1' }
+    const response = await createAuthProxy(OPTIONS)(
+      request('/reset-password', 'rhino-auth-set-password=user-2'),
+    )
+    expect(response.headers.get('location')).toBe(`${ORIGIN}/`)
+  })
+
   it('lets signed-in users through, with refreshed cookies and cache headers', async () => {
     auth.claims = { sub: 'user-1' }
     auth.cookiesToSet = [{ name: 'sb-abcd1234-auth-token', value: 'fresh', options: { path: '/' } }]
