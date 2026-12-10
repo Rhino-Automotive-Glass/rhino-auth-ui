@@ -1,8 +1,12 @@
 // Route conventions shared by every Rhino app. Environment-neutral: imported
 // by the client entry and by the server entry (proxy, callback handler).
 
-/** Default minimum password length for SignupForm, UpdatePasswordForm and ChangePasswordForm. */
-export const MIN_PASSWORD_LENGTH = 8
+/**
+ * Default minimum password length for SignupForm, UpdatePasswordForm and
+ * ChangePasswordForm. Matches the shared Supabase project's Auth minimum (6),
+ * the standard for every Rhino app.
+ */
+export const MIN_PASSWORD_LENGTH = 6
 
 export const AUTH_PATHS = {
   login: '/login',

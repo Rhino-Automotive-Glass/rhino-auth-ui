@@ -52,7 +52,7 @@ also reports uncommitted edits under `skills/`.
 
 | Decision | Standard |
 | --- | --- |
-| Package | `@rhino-automotive-glass/auth-ui` 0.7.3 or newer, same version in every app (`npm view @rhino-automotive-glass/auth-ui version`). Needs `@supabase/supabase-js` 2.93+ and `@supabase/ssr` 0.8+ |
+| Package | `@rhino-automotive-glass/auth-ui` 0.7.4 or newer, same version in every app (`npm view @rhino-automotive-glass/auth-ui version`). Needs `@supabase/supabase-js` 2.93+ and `@supabase/ssr` 0.8+ |
 | Pages | `/login`, `/forgot-password`, `/reset-password`, and `/signup` when the app allows self-signup |
 | Layout | `app/(auth)/layout.tsx` renders `AuthLayout` once. Pages render a heading, one form and links, and give the form `className="max-w-none"` |
 | Email callback | `app/auth/callback/route.ts` is `export const GET = createAuthCallbackHandler({ createClient })` from `/server`, with the app's server client factory. It verifies `token_hash` and PKCE `code`; `type=recovery` and `type=invite` always go to `/reset-password` |
@@ -64,7 +64,7 @@ also reports uncommitted edits under `skills/`.
 | Unconfirmed signups | Built in: `LoginForm` offers "Resend confirmation email" on `email_not_confirmed`, and `SignupForm` offers it after signup. Nothing to add in the app |
 | CAPTCHA | Off. Supabase CAPTCHA protection is project-wide, so it is enabled only after every app passes the `captcha` prop to `LoginForm`, `SignupForm`, `ForgotPasswordForm` and, where the app has one, `ChangePasswordForm` (package README, "CAPTCHA") |
 | Change password | Optional `ChangePasswordForm` page behind sign-in (`assets/app/account/password/page.tsx`). Use 0.7.3 or newer: the form checks the current password itself with a sign-in, because Supabase skips its own check for sessions that started from an email link, and the proxy keeps other signed-in users off `/reset-password`, which asks for no current password. Keep "Require current password when changing password" (Email provider settings, enabled 2026-12-07) on as a second check |
-| Password length | `MIN_PASSWORD_LENGTH` (8) from the package, re-exported by `app/lib/auth/constants.ts` and passed to `SignupForm`, `UpdatePasswordForm` and `ChangePasswordForm`. Raise it only if the production project's Auth minimum is above 8. Never lower it to match an old form or `supabase/config.toml`: `LoginForm` does not check length, so users with older, shorter passwords can still sign in |
+| Password length | 6 in every app (decided 2026-12-10), matching the shared project's Auth minimum. `MIN_PASSWORD_LENGTH` (6) from the package, re-exported by `app/lib/auth/constants.ts` and passed to `SignupForm`, `UpdatePasswordForm` and `ChangePasswordForm`. Never hard-code a different value in an app: change the package constant, release, and raise every app. If the production Auth minimum is ever raised above 6, raise the package constant to match first |
 | After login | `<LoginForm redirectTo="/" />`, which does a full-page navigation so the proxy sees the new cookies |
 | Supabase client | The app's existing browser and server client factories with the anon or publishable key. Never the `service_role` key in browser code |
 | Background | `/parabrisas-medallones-van-camioneta-autobuses.webp` in `public/` |

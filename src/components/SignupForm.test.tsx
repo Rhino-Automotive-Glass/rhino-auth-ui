@@ -46,6 +46,29 @@ describe('SignupForm', () => {
     expect(signUp).not.toHaveBeenCalled()
   })
 
+  it('requires six characters by default', async () => {
+    const user = userEvent.setup()
+    const { client, signUp } = createSupabaseClient()
+    render(<SignupForm supabase={client} />)
+
+    await completeForm(user, { password: 'abcde' })
+    await user.click(screen.getByRole('button', { name: 'Create account' }))
+
+    expect(signUp).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent('Password must be at least 6 characters.')
+  })
+
+  it('accepts a six-character password by default', async () => {
+    const user = userEvent.setup()
+    const { client, signUp } = createSupabaseClient()
+    render(<SignupForm supabase={client} />)
+
+    await completeForm(user, { password: 'abcdef' })
+    await user.click(screen.getByRole('button', { name: 'Create account' }))
+
+    expect(signUp).toHaveBeenCalledOnce()
+  })
+
   it('honors a consuming app password minimum', async () => {
     const user = userEvent.setup()
     const { client, signUp } = createSupabaseClient()
