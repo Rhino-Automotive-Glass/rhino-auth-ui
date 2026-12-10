@@ -115,7 +115,7 @@ import { createClient } from '@/lib/supabase-browser'
 export default function SignupPage() {
   const supabase = createClient()
 
-  return <SignupForm supabase={supabase} minLength={8} />
+  return <SignupForm supabase={supabase} minLength={6} />
 }
 ```
 
@@ -156,7 +156,7 @@ export default function ResetPasswordPage() {
   return (
     <UpdatePasswordForm
       supabase={supabase}
-      minLength={8}
+      minLength={6}
       onSuccess={() => router.replace('/dashboard')}
     />
   )
@@ -165,7 +165,7 @@ export default function ResetPasswordPage() {
 
 `UpdatePasswordForm` checks for a session before showing the form. Expired, consumed, or cross-browser recovery links display an invalid-link state. It sets the password without asking for the current one, so the proxy lets signed-in users reach `/reset-password` only from a recovery or invite link (see Proxy).
 
-Use the same `minLength` for signup, password update and password change. It must be at least the Supabase project's configured minimum.
+Use the same `minLength` for signup, password update and password change. It must be at least the Supabase project's configured minimum. `MIN_PASSWORD_LENGTH` (6) is the default and matches the shared Rhino project's minimum.
 
 ### Change password (signed-in users)
 
@@ -180,7 +180,7 @@ import { createClient } from '@/lib/supabase-browser'
 export default function AccountPasswordPage() {
   const supabase = createClient()
 
-  return <ChangePasswordForm supabase={supabase} minLength={8} />
+  return <ChangePasswordForm supabase={supabase} minLength={6} />
 }
 ```
 
@@ -466,11 +466,11 @@ Form-specific behavior:
 | Component | Prop/default | Behavior |
 | --- | --- | --- |
 | `LoginForm` | `redirectTo="/"` | Same-origin destination after login when `onSuccess` is absent |
-| `SignupForm` | `minLength={MIN_PASSWORD_LENGTH}` (8) | Client password floor; email callback defaults to `${origin}/auth/callback` |
+| `SignupForm` | `minLength={MIN_PASSWORD_LENGTH}` (6) | Client password floor; email callback defaults to `${origin}/auth/callback` |
 | `ForgotPasswordForm` | `resetPath` optional, deprecated | Adds `?next=` for `{{ .ConfirmationURL }}` templates only; breaks token-hash templates |
 | `ForgotPasswordForm` | `redirectTo` optional | Overrides complete recovery email callback URL |
-| `UpdatePasswordForm` | `minLength={MIN_PASSWORD_LENGTH}` (8) | Client password floor; recovery-link session required |
-| `ChangePasswordForm` | `minLength={MIN_PASSWORD_LENGTH}` (8) | Client password floor; checks the current password with a sign-in, then sends it as `current_password` with the new one |
+| `UpdatePasswordForm` | `minLength={MIN_PASSWORD_LENGTH}` (6) | Client password floor; recovery-link session required |
+| `ChangePasswordForm` | `minLength={MIN_PASSWORD_LENGTH}` (6) | Client password floor; checks the current password with a sign-in, then sends it as `current_password` with the new one |
 
 `UpdatePasswordForm` and `ChangePasswordForm` take `supabase`, `onSuccess`, `className` and `minLength`, not `redirectTo`. `ChangePasswordForm` also takes `captcha`.
 
