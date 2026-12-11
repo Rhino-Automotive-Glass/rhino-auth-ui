@@ -7,6 +7,8 @@ import { UNEXPECTED_ERROR_MESSAGE, validateNewPassword } from '../lib/messages'
 import type { AuthFormProps } from '../types'
 import { ResendConfirmation } from './ResendConfirmation'
 import { FormError, FormNotice, SubmitButton, TextField } from './ui'
+import { authErrorMessage } from '../lib/auth-errors'
+import { STRINGS } from '../lib/strings'
 
 export interface SignupFormProps extends AuthFormProps {
   /** Minimum accepted password length. Match the consuming project's Auth policy. */
@@ -57,7 +59,7 @@ export function SignupForm({
       })
 
       if (authError) {
-        setError(authError.message)
+        setError(authErrorMessage(authError))
         return
       }
 
@@ -84,7 +86,7 @@ export function SignupForm({
   if (success && !confirmationRequired) {
     return (
       <FormNotice tone="success" className={className}>
-        Your account is ready. You can continue.
+        {STRINGS.signup.ready}
       </FormNotice>
     )
   }
@@ -96,7 +98,7 @@ export function SignupForm({
           role="status"
           className="text-sm text-green-700 bg-green-50 border border-green-200 rounded-lg px-4 py-3"
         >
-          Check your email for a confirmation link to complete your signup.
+          {STRINGS.signup.checkEmail}
         </p>
         {captcha?.widget}
         <ResendConfirmation
@@ -118,17 +120,17 @@ export function SignupForm({
 
       <TextField
         id="signup-email"
-        label="Email"
+        label={STRINGS.fields.email}
         type="email"
         autoComplete="email"
         value={email}
         onChange={setEmail}
-        placeholder="you@example.com"
+        placeholder={STRINGS.fields.emailPlaceholder}
       />
 
       <TextField
         id="signup-password"
-        label="Password"
+        label={STRINGS.fields.password}
         type="password"
         autoComplete="new-password"
         value={password}
@@ -138,7 +140,7 @@ export function SignupForm({
 
       <TextField
         id="signup-confirm-password"
-        label="Confirm password"
+        label={STRINGS.fields.confirmPassword}
         type="password"
         autoComplete="new-password"
         value={confirmPassword}
@@ -150,8 +152,8 @@ export function SignupForm({
 
       <SubmitButton
         loading={loading}
-        label="Create account"
-        loadingLabel="Creating account..."
+        label={STRINGS.signup.submit}
+        loadingLabel={STRINGS.signup.submitting}
       />
     </form>
   )

@@ -7,6 +7,8 @@ import { CAPTCHA_REQUIRED_MESSAGE, captchaMissing, captchaOption } from '../lib/
 import { UNEXPECTED_ERROR_MESSAGE, validateNewPassword } from '../lib/messages'
 import type { CaptchaConfig } from '../types'
 import { FormError, FormNotice, SubmitButton, TextField } from './ui'
+import { authErrorMessage } from '../lib/auth-errors'
+import { STRINGS } from '../lib/strings'
 
 export interface ChangePasswordFormProps {
   /** Supabase browser client instance from consuming app */
@@ -27,22 +29,20 @@ export interface ChangePasswordFormProps {
   captcha?: CaptchaConfig
 }
 
-const WRONG_CURRENT_PASSWORD = 'Your current password is incorrect.'
+const WRONG_CURRENT_PASSWORD: string = STRINGS.change.wrongCurrent
 
-// Supabase Auth error codes this form explains in its own words. Others are
-// shown as Supabase words them.
+// Supabase Auth error codes this form explains in its own words. Others go
+// through authErrorMessage.
 const CHANGE_PASSWORD_ERRORS: Record<string, string> = {
   // Wrong current password. The hosted Supabase Auth sends
   // current_password_invalid; current_password_mismatch is the older name.
   current_password_invalid: WRONG_CURRENT_PASSWORD,
   current_password_mismatch: WRONG_CURRENT_PASSWORD,
-  current_password_required: 'Enter your current password.',
-  reauthentication_needed:
-    'For your security, sign out and sign in again, then change your password.',
+  current_password_required: STRINGS.change.currentRequired,
+  reauthentication_needed: STRINGS.change.reauthenticate,
 }
 
-const SESSION_EXPIRED =
-  'Your session has expired. Sign in again to change your password.'
+const SESSION_EXPIRED: string = STRINGS.change.sessionExpired
 
 /**
  * Password change for a signed-in user, such as on an account settings page.
@@ -92,7 +92,7 @@ export function ChangePasswordForm({
     }
 
     if (password === currentPassword) {
-      setError('Choose a password different from your current one.')
+      setError(STRINGS.change.samePassword)
       return
     }
 
@@ -120,7 +120,7 @@ export function ChangePasswordForm({
           authError.name === 'AuthSessionMissingError'
             ? SESSION_EXPIRED
             : (authError.code && CHANGE_PASSWORD_ERRORS[authError.code]) ||
-                authError.message,
+                authErrorMessage(authError),
         )
         return
       }
@@ -163,7 +163,7 @@ export function ChangePasswordForm({
       if (!signInError) return null
       return signInError.code === 'invalid_credentials'
         ? WRONG_CURRENT_PASSWORD
-        : signInError.message
+        : authErrorMessage(signInError)
     } finally {
       captcha?.onUsed?.()
     }
@@ -171,14 +171,17 @@ export function ChangePasswordForm({
 
   if (success) {
     return (
-      <FormNotice tone="success" className={className}>
-        Your password has been changed.
-      </FormNotice>
+      <div lang="es">
+        <FormNotice tone="success" className={className}>
+          {STRINGS.change.changed}
+        </FormNotice>
+      </div>
     )
   }
 
   return (
     <form
+      lang="es"
       onSubmit={handleSubmit}
       className={`space-y-5 w-full max-w-sm ${className}`}
       noValidate
@@ -187,7 +190,7 @@ export function ChangePasswordForm({
 
       <TextField
         id="change-current-password"
-        label="Current password"
+        label={STRINGS.fields.currentPassword}
         type="password"
         autoComplete="current-password"
         value={currentPassword}
@@ -197,7 +200,7 @@ export function ChangePasswordForm({
 
       <TextField
         id="change-new-password"
-        label="New password"
+        label={STRINGS.fields.newPassword}
         type="password"
         autoComplete="new-password"
         value={password}
@@ -207,7 +210,7 @@ export function ChangePasswordForm({
 
       <TextField
         id="change-confirm-password"
-        label="Confirm new password"
+        label={STRINGS.fields.confirmNewPassword}
         type="password"
         autoComplete="new-password"
         value={confirmPassword}
@@ -219,8 +222,8 @@ export function ChangePasswordForm({
 
       <SubmitButton
         loading={loading}
-        label="Change password"
-        loadingLabel="Changing password..."
+        label={STRINGS.change.submit}
+        loadingLabel={STRINGS.change.submitting}
       />
     </form>
   )

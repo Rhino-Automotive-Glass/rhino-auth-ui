@@ -44,16 +44,22 @@ async function completeForm(
 ) {
   const password = values.password ?? 'new-password-123'
   if (values.current !== '') {
-    await user.type(screen.getByLabelText('Current password'), values.current ?? 'old-password-123')
+    await user.type(screen.getByLabelText('Contraseña actual'), values.current ?? 'old-password-123')
   }
-  await user.type(screen.getByLabelText('New password'), password)
-  await user.type(screen.getByLabelText('Confirm new password'), values.confirmation ?? password)
+  await user.type(screen.getByLabelText('Nueva contraseña'), password)
+  await user.type(screen.getByLabelText('Confirma la nueva contraseña'), values.confirmation ?? password)
 }
 
 const submit = (user: ReturnType<typeof userEvent.setup>) =>
-  user.click(screen.getByRole('button', { name: 'Change password' }))
+  user.click(screen.getByRole('button', { name: 'Cambiar contraseña' }))
 
 describe('ChangePasswordForm', () => {
+  it('marks its text as Spanish, even inside an English page', () => {
+    const { client } = createSupabaseClient()
+    const { container } = render(<ChangePasswordForm supabase={client} />)
+    expect(container.firstElementChild).toHaveAttribute('lang', 'es')
+  })
+
   it('checks the current password by signing in, then sends it with the new one', async () => {
     const user = userEvent.setup()
     const onSuccess = vi.fn()
@@ -74,7 +80,7 @@ describe('ChangePasswordForm', () => {
       password: 'new-password-123',
       current_password: 'old-password-123',
     })
-    expect(await screen.findByRole('status')).toHaveTextContent('Your password has been changed.')
+    expect(await screen.findByRole('status')).toHaveTextContent('Tu contraseña se cambió.')
     expect(onSuccess).toHaveBeenCalledOnce()
   })
 
@@ -87,7 +93,7 @@ describe('ChangePasswordForm', () => {
     await submit(user)
 
     expect(updateUser).not.toHaveBeenCalled()
-    expect(screen.getByRole('alert')).toHaveTextContent('Enter your current password.')
+    expect(screen.getByRole('alert')).toHaveTextContent('Escribe tu contraseña actual.')
   })
 
   it('enforces the consuming app password minimum', async () => {
@@ -99,7 +105,7 @@ describe('ChangePasswordForm', () => {
     await submit(user)
 
     expect(updateUser).not.toHaveBeenCalled()
-    expect(screen.getByRole('alert')).toHaveTextContent('Password must be at least 16 characters.')
+    expect(screen.getByRole('alert')).toHaveTextContent('La contraseña debe tener al menos 16 caracteres.')
   })
 
   it('rejects mismatched passwords', async () => {
@@ -111,7 +117,7 @@ describe('ChangePasswordForm', () => {
     await submit(user)
 
     expect(updateUser).not.toHaveBeenCalled()
-    expect(screen.getByRole('alert')).toHaveTextContent('Passwords do not match.')
+    expect(screen.getByRole('alert')).toHaveTextContent('Las contraseñas no coinciden.')
   })
 
   it('rejects reusing the current password', async () => {
@@ -123,7 +129,7 @@ describe('ChangePasswordForm', () => {
     await submit(user)
 
     expect(updateUser).not.toHaveBeenCalled()
-    expect(screen.getByRole('alert')).toHaveTextContent('different from your current one')
+    expect(screen.getByRole('alert')).toHaveTextContent('distinta a la actual')
   })
 
   // Supabase Auth skips its current-password check for sessions that started
@@ -140,7 +146,7 @@ describe('ChangePasswordForm', () => {
     await completeForm(user)
     await submit(user)
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Your current password is incorrect.')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Tu contraseña actual es incorrecta.')
     expect(updateUser).not.toHaveBeenCalled()
     expect(onSuccess).not.toHaveBeenCalled()
   })
@@ -155,7 +161,7 @@ describe('ChangePasswordForm', () => {
     await completeForm(user)
     await submit(user)
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Request rate limit reached')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Demasiados intentos. Espera unos minutos e intenta de nuevo.')
     expect(updateUser).not.toHaveBeenCalled()
   })
 
@@ -187,7 +193,7 @@ describe('ChangePasswordForm', () => {
     await completeForm(user)
     await submit(user)
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Your session has expired.')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Tu sesión expiró.')
     expect(signInWithPassword).not.toHaveBeenCalled()
     expect(updateUser).not.toHaveBeenCalled()
   })
@@ -203,7 +209,7 @@ describe('ChangePasswordForm', () => {
     await completeForm(user)
     await submit(user)
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong.')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Algo salió mal.')
     expect(signInWithPassword).not.toHaveBeenCalled()
     expect(updateUser).not.toHaveBeenCalled()
   })
@@ -217,7 +223,7 @@ describe('ChangePasswordForm', () => {
     await completeForm(user)
     await submit(user)
 
-    expect(screen.getByRole('alert')).toHaveTextContent('Complete the CAPTCHA check first.')
+    expect(screen.getByRole('alert')).toHaveTextContent('Completa primero la verificación CAPTCHA.')
     expect(getUser).not.toHaveBeenCalled()
     expect(updateUser).not.toHaveBeenCalled()
   })
@@ -243,10 +249,10 @@ describe('ChangePasswordForm', () => {
     // Supabase Auth returns current_password_invalid for a wrong current
     // password (seen on the hosted project); current_password_mismatch is the
     // name in older docs, kept in case a server version sends it.
-    ['current_password_invalid', 'Your current password is incorrect.'],
-    ['current_password_mismatch', 'Your current password is incorrect.'],
-    ['current_password_required', 'Enter your current password.'],
-    ['reauthentication_needed', 'sign out and sign in again'],
+    ['current_password_invalid', 'Tu contraseña actual es incorrecta.'],
+    ['current_password_mismatch', 'Tu contraseña actual es incorrecta.'],
+    ['current_password_required', 'Escribe tu contraseña actual.'],
+    ['reauthentication_needed', 'cierra sesión y vuelve a iniciarla'],
   ])('explains Supabase error code %s', async (code, expected) => {
     const user = userEvent.setup()
     const { client } = createSupabaseClient({
@@ -272,7 +278,7 @@ describe('ChangePasswordForm', () => {
     await completeForm(user)
     await submit(user)
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Your session has expired.')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Tu sesión expiró.')
   })
 
   it('shows other Supabase errors unchanged', async () => {
@@ -283,7 +289,7 @@ describe('ChangePasswordForm', () => {
     await completeForm(user)
     await submit(user)
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Password is too weak')
+    expect(await screen.findByRole('alert')).toHaveTextContent('La contraseña es demasiado débil. Elige una más segura.')
   })
 
   it('recovers when the sign-in check throws, and still reports the CAPTCHA token used', async () => {
@@ -296,10 +302,10 @@ describe('ChangePasswordForm', () => {
     await completeForm(user)
     await submit(user)
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong.')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Algo salió mal.')
     expect(updateUser).not.toHaveBeenCalled()
     expect(onUsed).toHaveBeenCalledOnce()
-    expect(screen.getByRole('button', { name: 'Change password' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Cambiar contraseña' })).toBeEnabled()
   })
 
   it('recovers when the update request throws', async () => {
@@ -313,7 +319,7 @@ describe('ChangePasswordForm', () => {
     await submit(user)
 
     expect(await screen.findByRole('alert')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Change password' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Cambiar contraseña' })).toBeEnabled()
     expect(onSuccess).not.toHaveBeenCalled()
   })
 })

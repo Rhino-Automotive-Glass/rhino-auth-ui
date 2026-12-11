@@ -4,7 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { describe, expect, it, vi } from 'vitest'
 import { ForgotPasswordForm } from './ForgotPasswordForm'
 
-function createSupabaseClient(error: { message: string } | null = null) {
+function createSupabaseClient(error: { message: string; code?: string } | null = null) {
   const resetPasswordForEmail = vi.fn().mockResolvedValue({
     data: {},
     error,
@@ -22,8 +22,8 @@ describe('ForgotPasswordForm', () => {
     const { client, resetPasswordForEmail } = createSupabaseClient()
     render(<ForgotPasswordForm supabase={client} />)
 
-    await user.type(screen.getByLabelText('Email'), 'not-an-email')
-    await user.click(screen.getByRole('button', { name: 'Send reset link' }))
+    await user.type(screen.getByLabelText('Correo electrónico'), 'not-an-email')
+    await user.click(screen.getByRole('button', { name: 'Enviar enlace' }))
 
     expect(resetPasswordForEmail).not.toHaveBeenCalled()
   })
@@ -40,13 +40,13 @@ describe('ForgotPasswordForm', () => {
       />,
     )
 
-    await user.type(screen.getByLabelText('Email'), 'user@example.com')
-    await user.click(screen.getByRole('button', { name: 'Send reset link' }))
+    await user.type(screen.getByLabelText('Correo electrónico'), 'user@example.com')
+    await user.click(screen.getByRole('button', { name: 'Enviar enlace' }))
 
     expect(resetPasswordForEmail).toHaveBeenCalledWith('user@example.com', {
       redirectTo: 'https://preview.example.com/auth/callback',
     })
-    expect(await screen.findByText(/If an account exists/)).toBeInTheDocument()
+    expect(await screen.findByText(/Si existe una cuenta/)).toBeInTheDocument()
     expect(onSuccess).toHaveBeenCalledOnce()
   })
 
@@ -60,8 +60,8 @@ describe('ForgotPasswordForm', () => {
       />,
     )
 
-    await user.type(screen.getByLabelText('Email'), 'user@example.com')
-    await user.click(screen.getByRole('button', { name: 'Send reset link' }))
+    await user.type(screen.getByLabelText('Correo electrónico'), 'user@example.com')
+    await user.click(screen.getByRole('button', { name: 'Enviar enlace' }))
 
     expect(resetPasswordForEmail).toHaveBeenCalledWith('user@example.com', {
       redirectTo:
@@ -74,8 +74,8 @@ describe('ForgotPasswordForm', () => {
     const { client, resetPasswordForEmail } = createSupabaseClient()
     render(<ForgotPasswordForm supabase={client} />)
 
-    await user.type(screen.getByLabelText('Email'), 'user@example.com')
-    await user.click(screen.getByRole('button', { name: 'Send reset link' }))
+    await user.type(screen.getByLabelText('Correo electrónico'), 'user@example.com')
+    await user.click(screen.getByRole('button', { name: 'Enviar enlace' }))
 
     expect(resetPasswordForEmail).toHaveBeenCalledWith('user@example.com', {
       redirectTo: 'http://localhost:3000/auth/callback',
@@ -84,13 +84,13 @@ describe('ForgotPasswordForm', () => {
 
   it('shows a Supabase reset error', async () => {
     const user = userEvent.setup()
-    const { client } = createSupabaseClient({ message: 'Email rate limit exceeded' })
+    const { client } = createSupabaseClient({ message: 'Email rate limit exceeded', code: 'over_email_send_rate_limit' })
     render(<ForgotPasswordForm supabase={client} />)
 
-    await user.type(screen.getByLabelText('Email'), 'user@example.com')
-    await user.click(screen.getByRole('button', { name: 'Send reset link' }))
+    await user.type(screen.getByLabelText('Correo electrónico'), 'user@example.com')
+    await user.click(screen.getByRole('button', { name: 'Enviar enlace' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Email rate limit exceeded')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Se enviaron demasiados correos. Espera unos minutos e intenta de nuevo.')
   })
 
   it('recovers when the reset request throws', async () => {
@@ -100,11 +100,11 @@ describe('ForgotPasswordForm', () => {
     const client = { auth: { resetPasswordForEmail } } as unknown as SupabaseClient
     render(<ForgotPasswordForm supabase={client} onSuccess={onSuccess} />)
 
-    await user.type(screen.getByLabelText('Email'), 'user@example.com')
-    await user.click(screen.getByRole('button', { name: 'Send reset link' }))
+    await user.type(screen.getByLabelText('Correo electrónico'), 'user@example.com')
+    await user.click(screen.getByRole('button', { name: 'Enviar enlace' }))
 
     expect(await screen.findByRole('alert')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Send reset link' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Enviar enlace' })).toBeEnabled()
     expect(onSuccess).not.toHaveBeenCalled()
   })
 })
@@ -115,11 +115,11 @@ describe('ForgotPasswordForm with CAPTCHA', () => {
     const { client, resetPasswordForEmail } = createSupabaseClient()
     render(<ForgotPasswordForm supabase={client} captcha={{ token: null }} />)
 
-    await user.type(screen.getByLabelText('Email'), 'user@example.com')
-    await user.click(screen.getByRole('button', { name: 'Send reset link' }))
+    await user.type(screen.getByLabelText('Correo electrónico'), 'user@example.com')
+    await user.click(screen.getByRole('button', { name: 'Enviar enlace' }))
 
     expect(resetPasswordForEmail).not.toHaveBeenCalled()
-    expect(screen.getByRole('alert')).toHaveTextContent('Complete the CAPTCHA check first.')
+    expect(screen.getByRole('alert')).toHaveTextContent('Completa primero la verificación CAPTCHA.')
   })
 
   it('sends the token and asks for a fresh one after the attempt', async () => {
@@ -128,8 +128,8 @@ describe('ForgotPasswordForm with CAPTCHA', () => {
     const { client, resetPasswordForEmail } = createSupabaseClient()
     render(<ForgotPasswordForm supabase={client} captcha={{ token: 'captcha-token', onUsed }} />)
 
-    await user.type(screen.getByLabelText('Email'), 'user@example.com')
-    await user.click(screen.getByRole('button', { name: 'Send reset link' }))
+    await user.type(screen.getByLabelText('Correo electrónico'), 'user@example.com')
+    await user.click(screen.getByRole('button', { name: 'Enviar enlace' }))
 
     expect(resetPasswordForEmail).toHaveBeenCalledWith('user@example.com', {
       redirectTo: `${window.location.origin}/auth/callback`,

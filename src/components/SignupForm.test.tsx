@@ -9,7 +9,7 @@ function createSupabaseClient({
   error = null,
 }: {
   hasSession?: boolean
-  error?: { message: string } | null
+  error?: { message: string; code?: string } | null
 } = {}) {
   const signUp = vi.fn().mockResolvedValue({
     data: {
@@ -29,9 +29,9 @@ async function completeForm(
   user: ReturnType<typeof userEvent.setup>,
   values: { email?: string; password?: string; confirmation?: string } = {},
 ) {
-  await user.type(screen.getByLabelText('Email'), values.email ?? 'user@example.com')
-  await user.type(screen.getByLabelText('Password', { exact: true }), values.password ?? 'password-123')
-  await user.type(screen.getByLabelText('Confirm password'), values.confirmation ?? values.password ?? 'password-123')
+  await user.type(screen.getByLabelText('Correo electrónico'), values.email ?? 'user@example.com')
+  await user.type(screen.getByLabelText('Contraseña', { exact: true }), values.password ?? 'password-123')
+  await user.type(screen.getByLabelText('Confirma la contraseña'), values.confirmation ?? values.password ?? 'password-123')
 }
 
 describe('SignupForm', () => {
@@ -41,7 +41,7 @@ describe('SignupForm', () => {
     render(<SignupForm supabase={client} />)
 
     await completeForm(user, { email: 'not-an-email' })
-    await user.click(screen.getByRole('button', { name: 'Create account' }))
+    await user.click(screen.getByRole('button', { name: 'Crear cuenta' }))
 
     expect(signUp).not.toHaveBeenCalled()
   })
@@ -52,10 +52,10 @@ describe('SignupForm', () => {
     render(<SignupForm supabase={client} />)
 
     await completeForm(user, { password: 'abcde' })
-    await user.click(screen.getByRole('button', { name: 'Create account' }))
+    await user.click(screen.getByRole('button', { name: 'Crear cuenta' }))
 
     expect(signUp).not.toHaveBeenCalled()
-    expect(screen.getByRole('alert')).toHaveTextContent('Password must be at least 6 characters.')
+    expect(screen.getByRole('alert')).toHaveTextContent('La contraseña debe tener al menos 6 caracteres.')
   })
 
   it('accepts a six-character password by default', async () => {
@@ -64,7 +64,7 @@ describe('SignupForm', () => {
     render(<SignupForm supabase={client} />)
 
     await completeForm(user, { password: 'abcdef' })
-    await user.click(screen.getByRole('button', { name: 'Create account' }))
+    await user.click(screen.getByRole('button', { name: 'Crear cuenta' }))
 
     expect(signUp).toHaveBeenCalledOnce()
   })
@@ -75,10 +75,10 @@ describe('SignupForm', () => {
     render(<SignupForm supabase={client} minLength={12} />)
 
     await completeForm(user, { password: 'short-pass' })
-    await user.click(screen.getByRole('button', { name: 'Create account' }))
+    await user.click(screen.getByRole('button', { name: 'Crear cuenta' }))
 
     expect(signUp).not.toHaveBeenCalled()
-    expect(screen.getByRole('alert')).toHaveTextContent('Password must be at least 12 characters.')
+    expect(screen.getByRole('alert')).toHaveTextContent('La contraseña debe tener al menos 12 caracteres.')
   })
 
   it('reports an immediately active account when confirmation is disabled', async () => {
@@ -87,9 +87,9 @@ describe('SignupForm', () => {
     render(<SignupForm supabase={client} />)
 
     await completeForm(user)
-    await user.click(screen.getByRole('button', { name: 'Create account' }))
+    await user.click(screen.getByRole('button', { name: 'Crear cuenta' }))
 
-    expect(await screen.findByText('Your account is ready. You can continue.')).toBeInTheDocument()
+    expect(await screen.findByText('Tu cuenta está lista. Puedes continuar.')).toBeInTheDocument()
   })
 
   it('requests signup with the configured callback and reports confirmation', async () => {
@@ -105,14 +105,14 @@ describe('SignupForm', () => {
     )
 
     await completeForm(user)
-    await user.click(screen.getByRole('button', { name: 'Create account' }))
+    await user.click(screen.getByRole('button', { name: 'Crear cuenta' }))
 
     expect(signUp).toHaveBeenCalledWith({
       email: 'user@example.com',
       password: 'password-123',
       options: { emailRedirectTo: 'https://preview.example.com/auth/callback' },
     })
-    expect(await screen.findByText(/Check your email/)).toBeInTheDocument()
+    expect(await screen.findByText(/Revisa tu correo/)).toBeInTheDocument()
     expect(onSuccess).toHaveBeenCalledOnce()
   })
 
@@ -122,21 +122,21 @@ describe('SignupForm', () => {
     render(<SignupForm supabase={client} />)
 
     await completeForm(user, { confirmation: 'different-password' })
-    await user.click(screen.getByRole('button', { name: 'Create account' }))
+    await user.click(screen.getByRole('button', { name: 'Crear cuenta' }))
 
     expect(signUp).not.toHaveBeenCalled()
-    expect(screen.getByRole('alert')).toHaveTextContent('Passwords do not match.')
+    expect(screen.getByRole('alert')).toHaveTextContent('Las contraseñas no coinciden.')
   })
 
   it('shows a Supabase signup error', async () => {
     const user = userEvent.setup()
-    const { client } = createSupabaseClient({ error: { message: 'Signup is disabled' } })
+    const { client } = createSupabaseClient({ error: { message: 'Signup is disabled', code: 'signup_disabled' } })
     render(<SignupForm supabase={client} />)
 
     await completeForm(user)
-    await user.click(screen.getByRole('button', { name: 'Create account' }))
+    await user.click(screen.getByRole('button', { name: 'Crear cuenta' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Signup is disabled')
+    expect(await screen.findByRole('alert')).toHaveTextContent('El registro está cerrado. Pide a un administrador que te invite.')
   })
 
   it('recovers when the signup request throws', async () => {
@@ -147,10 +147,10 @@ describe('SignupForm', () => {
     render(<SignupForm supabase={client} onSuccess={onSuccess} />)
 
     await completeForm(user)
-    await user.click(screen.getByRole('button', { name: 'Create account' }))
+    await user.click(screen.getByRole('button', { name: 'Crear cuenta' }))
 
     expect(await screen.findByRole('alert')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Create account' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Crear cuenta' })).toBeEnabled()
     expect(onSuccess).not.toHaveBeenCalled()
   })
 })
@@ -163,7 +163,7 @@ describe('SignupForm extras', () => {
     render(<SignupForm supabase={client} captcha={{ token: 'captcha-token', onUsed }} />)
 
     await completeForm(user)
-    await user.click(screen.getByRole('button', { name: 'Create account' }))
+    await user.click(screen.getByRole('button', { name: 'Crear cuenta' }))
 
     expect(signUp).toHaveBeenCalledWith({
       email: 'user@example.com',
@@ -182,10 +182,10 @@ describe('SignupForm extras', () => {
     render(<SignupForm supabase={client} captcha={{ token: null }} />)
 
     await completeForm(user)
-    await user.click(screen.getByRole('button', { name: 'Create account' }))
+    await user.click(screen.getByRole('button', { name: 'Crear cuenta' }))
 
     expect(signUp).not.toHaveBeenCalled()
-    expect(screen.getByRole('alert')).toHaveTextContent('Complete the CAPTCHA check first.')
+    expect(screen.getByRole('alert')).toHaveTextContent('Completa primero la verificación CAPTCHA.')
   })
 
   it('offers to resend the confirmation email to the same callback', async () => {
@@ -196,15 +196,15 @@ describe('SignupForm extras', () => {
     render(<SignupForm supabase={client} redirectTo="https://preview.example.com/auth/callback" />)
 
     await completeForm(user)
-    await user.click(screen.getByRole('button', { name: 'Create account' }))
-    await user.click(await screen.findByRole('button', { name: 'Resend confirmation email' }))
+    await user.click(screen.getByRole('button', { name: 'Crear cuenta' }))
+    await user.click(await screen.findByRole('button', { name: 'Reenviar correo de confirmación' }))
 
     expect(resend).toHaveBeenCalledWith({
       type: 'signup',
       email: 'user@example.com',
       options: { emailRedirectTo: 'https://preview.example.com/auth/callback' },
     })
-    expect(await screen.findByText(/a new link is on its way/)).toBeInTheDocument()
+    expect(await screen.findByText(/te enviamos un enlace nuevo/)).toBeInTheDocument()
   })
 
   it('offers no resend when the account is already active', async () => {
@@ -213,9 +213,9 @@ describe('SignupForm extras', () => {
     render(<SignupForm supabase={client} />)
 
     await completeForm(user)
-    await user.click(screen.getByRole('button', { name: 'Create account' }))
+    await user.click(screen.getByRole('button', { name: 'Crear cuenta' }))
 
-    expect(await screen.findByText(/account is ready/)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Resend confirmation email' })).not.toBeInTheDocument()
+    expect(await screen.findByText(/cuenta está lista/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Reenviar correo de confirmación' })).not.toBeInTheDocument()
   })
 })

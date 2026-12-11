@@ -6,6 +6,8 @@ import { CAPTCHA_REQUIRED_MESSAGE, captchaMissing, captchaOption } from '../lib/
 import { UNEXPECTED_ERROR_MESSAGE } from '../lib/messages'
 import type { AuthFormProps } from '../types'
 import { FormError, FormNotice, SubmitButton, TextField } from './ui'
+import { authErrorMessage } from '../lib/auth-errors'
+import { STRINGS } from '../lib/strings'
 
 export interface ForgotPasswordFormProps extends AuthFormProps {
   /**
@@ -59,7 +61,7 @@ export function ForgotPasswordForm({
       )
 
       if (authError) {
-        setError(authError.message)
+        setError(authErrorMessage(authError))
         return
       }
 
@@ -78,8 +80,7 @@ export function ForgotPasswordForm({
   if (success) {
     return (
       <FormNotice tone="success" className={className}>
-        If an account exists for that email, you will receive a password reset
-        link shortly.
+        {STRINGS.forgot.sent}
       </FormNotice>
     )
   }
@@ -93,20 +94,20 @@ export function ForgotPasswordForm({
 
       <TextField
         id="forgot-email"
-        label="Email"
+        label={STRINGS.fields.email}
         type="email"
         autoComplete="email"
         value={email}
         onChange={setEmail}
-        placeholder="you@example.com"
+        placeholder={STRINGS.fields.emailPlaceholder}
       />
 
       {captcha?.widget}
 
       <SubmitButton
         loading={loading}
-        label="Send reset link"
-        loadingLabel="Sending reset link..."
+        label={STRINGS.forgot.submit}
+        loadingLabel={STRINGS.forgot.submitting}
       />
     </form>
   )
