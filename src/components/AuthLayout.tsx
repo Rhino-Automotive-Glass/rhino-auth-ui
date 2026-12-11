@@ -23,7 +23,9 @@ export function AuthLayout({
   children,
 }: AuthLayoutProps) {
   return (
-    <div className="relative min-h-screen flex items-center justify-center overflow-hidden">
+    // Rhino login screens are Spanish; lang lets screen readers say so even
+    // in an app whose <html lang> is "en".
+    <div lang="es" className="relative min-h-screen flex items-center justify-center overflow-hidden">
       {/* Background Image */}
       <div className="absolute inset-0 z-0">
         {/*
