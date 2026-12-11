@@ -21,8 +21,8 @@ describe('AuthCallbackError', () => {
   })
 
   it.each([
-    ['link_invalid', 'invalid or has expired'],
-    ['link_incomplete', 'That link is incomplete'],
+    ['link_invalid', 'Ese enlace no es válido o ya expiró. Solicita uno nuevo y usa el correo más reciente.'],
+    ['link_incomplete', 'Ese enlace está incompleto. Abre el enlace más reciente de tu correo.'],
   ])('shows the fixed message for %s', (code, expected) => {
     renderWith(`error=${code}`)
     expect(screen.getByRole('alert')).toHaveTextContent(expected)
@@ -33,7 +33,7 @@ describe('AuthCallbackError', () => {
     (value) => {
       renderWith(`error=${encodeURIComponent(value)}`)
       const alert = screen.getByRole('alert')
-      expect(alert).toHaveTextContent('invalid or has expired')
+      expect(alert).toHaveTextContent('Ese enlace no es válido o ya expiró. Solicita uno nuevo y usa el correo más reciente.')
       expect(alert).not.toHaveTextContent(value)
     },
   )

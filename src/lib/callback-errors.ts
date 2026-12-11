@@ -1,3 +1,5 @@
+import { STRINGS } from './strings'
+
 /**
  * The auth callback redirects failed email links to `/login?error=<code>`.
  * The login page shows only these fixed messages, never the raw query value:
@@ -5,10 +7,8 @@
  * write on the page.
  */
 export const AUTH_CALLBACK_ERRORS = {
-  link_invalid:
-    'That link is invalid or has expired. Request a new one and use the latest email.',
-  link_incomplete:
-    'That link is incomplete. Open the latest link from your email.',
+  link_invalid: STRINGS.callback.linkInvalid,
+  link_incomplete: STRINGS.callback.linkIncomplete,
 } as const
 
 export type AuthCallbackErrorCode = keyof typeof AUTH_CALLBACK_ERRORS
