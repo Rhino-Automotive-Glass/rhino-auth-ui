@@ -2,6 +2,7 @@ import { createServerClient } from '@supabase/ssr'
 import { isAuthApiError, type SupabaseClient } from '@supabase/supabase-js'
 import { NextResponse, type NextRequest } from 'next/server'
 import { getAuthRedirectPath, type AuthRouteOptions } from '../lib/auth-routes'
+import { getAuthCookieOptions } from '../lib/cookie-domain'
 import { canSetPassword } from './set-password'
 
 export interface AuthSessionOptions {
@@ -37,8 +38,12 @@ export async function updateAuthSession(
   options: AuthSessionOptions,
 ): Promise<AuthSession> {
   let response = NextResponse.next({ request })
+  // On a host in the shared zone the session cookie covers every Rhino app;
+  // elsewhere it stays host-only. The app's own clients pass the same options.
+  const cookieOptions = getAuthCookieOptions(request.nextUrl.hostname)
 
   const supabase = createServerClient(options.supabaseUrl, options.supabaseKey, {
+    cookieOptions,
     cookies: {
       getAll() {
         return request.cookies.getAll()
@@ -67,7 +72,7 @@ export async function updateAuthSession(
   // A refresh token the server no longer knows leaves cookies that fail on
   // every request. Drop them so the user is plainly signed out.
   if (isAuthApiError(error) && error.code === 'refresh_token_not_found') {
-    clearAuthCookies(request, response, options.supabaseUrl)
+    clearAuthCookies(request, response, options.supabaseUrl, cookieOptions)
   }
 
   return {
@@ -83,6 +88,7 @@ function clearAuthCookies(
   request: NextRequest,
   response: NextResponse,
   supabaseUrl: string,
+  cookieOptions: { domain?: string },
 ) {
   let cookieName: string
   try {
@@ -97,7 +103,8 @@ function clearAuthCookies(
     .filter(({ name }) => name === cookieName || name.startsWith(`${cookieName}.`))
     .forEach(({ name }) => {
       request.cookies.delete(name)
-      response.cookies.set(name, '', { path: '/', maxAge: 0 })
+      // A deletion without the cookie's domain leaves a domain cookie in place.
+      response.cookies.set(name, '', { path: '/', maxAge: 0, ...cookieOptions })
     })
 }
 

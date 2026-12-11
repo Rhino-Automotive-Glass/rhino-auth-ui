@@ -16,5 +16,7 @@ export type { AuthFormProps, CaptchaConfig } from './types'
 // them from '@rhino-automotive-glass/auth-ui/server': this entry is a client
 // module, so a server component would get a client reference, not the value.
 export { AUTH_PATHS, MIN_PASSWORD_LENGTH } from './lib/auth-routes'
+// For the app's browser client (client code only, like everything here).
+export { AUTH_COOKIE_DOMAIN, getAuthCookieOptions } from './lib/cookie-domain'
 export { AUTH_CALLBACK_ERRORS, authCallbackErrorMessage } from './lib/callback-errors'
 export type { AuthCallbackErrorCode } from './lib/callback-errors'

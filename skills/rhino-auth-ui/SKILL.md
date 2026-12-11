@@ -52,7 +52,7 @@ also reports uncommitted edits under `skills/`.
 
 | Decision | Standard |
 | --- | --- |
-| Package | `@rhino-automotive-glass/auth-ui` 0.7.4 or newer, same version in every app (`npm view @rhino-automotive-glass/auth-ui version`). Needs `@supabase/supabase-js` 2.93+ and `@supabase/ssr` 0.8+ |
+| Package | `@rhino-automotive-glass/auth-ui` 0.8.0 or newer, same version in every app (`npm view @rhino-automotive-glass/auth-ui version`). Needs `@supabase/supabase-js` 2.93+ and `@supabase/ssr` 0.8+ |
 | Pages | `/login`, `/forgot-password`, `/reset-password`, and `/signup` when the app allows self-signup |
 | Layout | `app/(auth)/layout.tsx` renders `AuthLayout` once. Pages render a heading, one form and links, and give the form `className="max-w-none"` |
 | Email callback | `app/auth/callback/route.ts` is `export const GET = createAuthCallbackHandler({ createClient })` from `/server`, with the app's server client factory. It verifies `token_hash` and PKCE `code`; `type=recovery` and `type=invite` always go to `/reset-password` |
@@ -67,6 +67,7 @@ also reports uncommitted edits under `skills/`.
 | Password length | 6 in every app (decided 2026-12-10), matching the shared project's Auth minimum. `MIN_PASSWORD_LENGTH` (6) from the package, re-exported by `app/lib/auth/constants.ts` and passed to `SignupForm`, `UpdatePasswordForm` and `ChangePasswordForm`. Never hard-code a different value in an app: change the package constant, release, and raise every app. If the production Auth minimum is ever raised above 6, raise the package constant to match first |
 | After login | `<LoginForm redirectTo="/" />`, which does a full-page navigation so the proxy sees the new cookies |
 | Supabase client | The app's existing browser and server client factories with the anon or publishable key. Never the `service_role` key in browser code |
+| Session cookie | Shared across apps under `app.rhinoautoglass.mx` (decided 2026-12-10; package README, "Shared session"). Every `createBrowserClient` passes `cookieOptions: getAuthCookieOptions(typeof window === 'undefined' ? undefined : window.location.hostname)` (main entry). Every cookie-based `createServerClient` passes `cookieOptions: getAuthCookieOptions((await headers()).get('host'))` (`/server` entry), including sign-out routes. The proxy does it itself. Never a custom cookie `name` or `storageKey` |
 | Background | `/parabrisas-medallones-van-camioneta-autobuses.webp` in `public/` |
 | Authorization | Stays in the app (roles, RBAC, "pending approval"). The package only authenticates. Self-signed-up users have no role |
 
@@ -243,6 +244,8 @@ yourself go on the report as user actions, never as passed.
 | Different `minLength` on signup and reset | Users can set passwords that sign-in or reset rejects | One `MIN_PASSWORD_LENGTH` |
 | Missing `styles.css` import | Unstyled forms | Import it after `tailwindcss` |
 | Editing a shared email template for one app | Breaks auth emails in every other app | Read-only; report mismatches |
+| A Supabase client without `cookieOptions: getAuthCookieOptions(...)` | On `*.app.rhinoautoglass.mx` it writes a host-only cookie beside the shared one, with the same name: sign-in and sign-out stop agreeing between apps | Pass it in every browser and cookie-based server client, before the app's zone domain goes live |
+| Setting `domain` by hand, or on every host | The browser rejects the cookie on `*.vercel.app`, previews and localhost, and sign-in fails there | `getAuthCookieOptions`, which sets it only on zone hosts |
 
 ## Package changes
 
