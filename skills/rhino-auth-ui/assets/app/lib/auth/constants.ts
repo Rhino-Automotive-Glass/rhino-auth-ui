@@ -6,8 +6,9 @@
  * Self-signup switch. false: /signup 404s and the login page shows an
  * invitation notice instead of the signup link. Self-signed-up users get no
  * role; the app's authorization must deny them until an admin assigns one.
+ * Every Rhino app is invite-only since 2026-12-10.
  */
-export const SIGNUP_ENABLED = true
+export const SIGNUP_ENABLED = false
 
 /**
  * Passed to SignupForm, UpdatePasswordForm and ChangePasswordForm (6, their

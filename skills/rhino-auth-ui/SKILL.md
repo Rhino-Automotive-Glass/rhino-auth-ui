@@ -52,24 +52,40 @@ also reports uncommitted edits under `skills/`.
 
 | Decision | Standard |
 | --- | --- |
-| Package | `@rhino-automotive-glass/auth-ui` 0.8.0 or newer, same version in every app (`npm view @rhino-automotive-glass/auth-ui version`). Needs `@supabase/supabase-js` 2.93+ and `@supabase/ssr` 0.8+ |
-| Pages | `/login`, `/forgot-password`, `/reset-password`, and `/signup` when the app allows self-signup |
-| Layout | `app/(auth)/layout.tsx` renders `AuthLayout` once. Pages render a heading, one form and links, and give the form `className="max-w-none"` |
+| Package | `@rhino-automotive-glass/auth-ui` 0.9.0 or newer, same version in every app (`npm view @rhino-automotive-glass/auth-ui version`). Needs `@supabase/supabase-js` 2.93+ and `@supabase/ssr` 0.8+ |
+| Pages | `/login`, `/forgot-password`, `/reset-password` and `/signup`. Each page renders the package's screen (`LoginScreen`, `ForgotPasswordScreen`, `ResetPasswordScreen`, `SignupScreen`) and nothing else. `/signup` calls `notFound()` while `SIGNUP_ENABLED` is false: every Rhino app is invite-only since 2026-12-10 |
+| Layout | `app/(auth)/layout.tsx` renders `AuthLayout` once, with the app's title and Spanish subtitle from App names below |
+| Language | Spanish (informal "tú"), all of it from the package: screens, forms, notices, callback messages, and Supabase errors, translated by `error.code` (unknown codes get a generic Spanish message, never Supabase's English). Apps write no login text. `AuthLayout` and `ChangePasswordForm` set `lang="es"`, so apps whose `<html lang>` is `en` still read correctly (decided 2026-12-11) |
 | Email callback | `app/auth/callback/route.ts` is `export const GET = createAuthCallbackHandler({ createClient })` from `/server`, with the app's server client factory. It verifies `token_hash` and PKCE `code`; `type=recovery` and `type=invite` always go to `/reset-password` |
 | `redirectTo` on `SignupForm` / `ForgotPasswordForm` | Omit it. The package default `${origin}/auth/callback` is the standard callback |
 | `resetPath` | Never pass it (see Shared Supabase project) |
 | Callback failures | The handler redirects to `/login?error=<code>`. The login page renders `<AuthCallbackError />` above `LoginForm`, which shows only the fixed message for the code |
 | Proxy | `createAuthProxy` from `/server`, or `updateAuthSession` + `getAuthRedirect` inside an app proxy that has its own logic. Never a hand-written copy of the session refresh or route classes |
 | Invites | Server code that sends invites (`auth.admin.inviteUserByEmail`) passes ``redirectTo: `${origin}/auth/callback` ``. The callback sends invited users to `/reset-password` to choose their first password |
-| Unconfirmed signups | Built in: `LoginForm` offers "Resend confirmation email" on `email_not_confirmed`, and `SignupForm` offers it after signup. Nothing to add in the app |
+| Unconfirmed signups | Built in: `LoginForm` offers "Reenviar correo de confirmación" on `email_not_confirmed`, and `SignupForm` offers it after signup. Nothing to add in the app |
 | CAPTCHA | Off. Supabase CAPTCHA protection is project-wide, so it is enabled only after every app passes the `captcha` prop to `LoginForm`, `SignupForm`, `ForgotPasswordForm` and, where the app has one, `ChangePasswordForm` (package README, "CAPTCHA") |
 | Change password | Optional `ChangePasswordForm` page behind sign-in (`assets/app/account/password/page.tsx`). Use 0.7.3 or newer: the form checks the current password itself with a sign-in, because Supabase skips its own check for sessions that started from an email link, and the proxy keeps other signed-in users off `/reset-password`, which asks for no current password. Keep "Require current password when changing password" (Email provider settings, enabled 2026-12-07) on as a second check |
 | Password length | 6 in every app (decided 2026-12-10), matching the shared project's Auth minimum. `MIN_PASSWORD_LENGTH` (6) from the package, re-exported by `app/lib/auth/constants.ts` and passed to `SignupForm`, `UpdatePasswordForm` and `ChangePasswordForm`. Never hard-code a different value in an app: change the package constant, release, and raise every app. If the production Auth minimum is ever raised above 6, raise the package constant to match first |
-| After login | `<LoginForm redirectTo="/" />`, which does a full-page navigation so the proxy sees the new cookies |
+| After login | `LoginScreen` (default `redirectTo="/"`), which does a full-page navigation so the proxy sees the new cookies |
 | Supabase client | The app's existing browser and server client factories with the anon or publishable key. Never the `service_role` key in browser code |
 | Session cookie | Shared across apps under `app.rhinoautoglass.mx` (decided 2026-12-10; package README, "Shared session"). Every `createBrowserClient` passes `cookieOptions: getAuthCookieOptions(typeof window === 'undefined' ? undefined : window.location.hostname)` (main entry). Every cookie-based `createServerClient` passes `cookieOptions: getAuthCookieOptions((await headers()).get('host'))` (`/server` entry), including sign-out routes. The proxy does it itself. Never a custom cookie `name` or `storageKey` |
 | Background | `/parabrisas-medallones-van-camioneta-autobuses.webp` in `public/` |
 | Authorization | Stays in the app (roles, RBAC, "pending approval"). The package only authenticates. Self-signed-up users have no role |
+
+### App names
+
+Each app passes its title and Spanish subtitle to `AuthLayout`:
+
+| App | `title` | `subtitle` |
+| --- | --- | --- |
+| Rhino Access | Rhino Access | Gestión de usuarios y permisos |
+| Rhino Origin | Rhino Origin | Sistema de Formatos de Origen |
+| Rhino Code | Rhino Code | Catálogo de códigos de producción |
+| Rhino Plan | Rhino Plan | Tablero Kanban |
+| Rhino Catalog | Rhino Catalog | Catálogo de productos |
+| Rhino Stock | Rhino Stock | Sistema de Inventario |
+
+A new app adds its row here in the same pull request that adds it.
 
 ## Shared Supabase project
 
@@ -127,7 +143,7 @@ Also note the following:
 - Existing auth routes, such as `/api/auth/callback`, `/api/auth/confirm` or `/auth/error`, and any server code that passes `redirectTo` or `emailRedirectTo` to Supabase (signup actions, admin invites).
 - Local auth forms and server actions (`signIn`, `signUp`) that the package replaces.
 - E2E tests that select auth inputs (`#email`, `#password`) or depend on local form behaviour.
-- The app's UI language. Package labels are English; page headings and links belong to the app.
+- Login screens are Spanish in every app, whatever the app's own UI language: the package supplies all their text.
 
 ### 2. Install
 
@@ -159,9 +175,9 @@ imports and the title strings.
 | Asset | Notes |
 | --- | --- |
 | `assets/app/lib/auth/constants.ts` | Merge into the app's constants file. Delete local copies of `AUTH_CALLBACK_ERRORS`, `authCallbackErrorMessage`, `GUEST_ONLY_PATHS`, `isOpenAuthPath` and `safeNextPath`; import them from the package if anything still needs them |
-| `assets/app/(auth)/layout.tsx` | Set `title` and `subtitle` to the app's existing name and tagline |
+| `assets/app/(auth)/layout.tsx` | Set `title` and `subtitle` from the app's row in App names |
 | `assets/app/(auth)/login/page.tsx` | |
-| `assets/app/(auth)/signup/page.tsx` | Include only if the app allows self-signup; otherwise set `SIGNUP_ENABLED = false` |
+| `assets/app/(auth)/signup/page.tsx` | Keep it: it 404s while `SIGNUP_ENABLED` is false, and reopening only needs the constant and the Supabase setting |
 | `assets/app/(auth)/forgot-password/page.tsx` | |
 | `assets/app/(auth)/reset-password/page.tsx` | |
 | `assets/app/auth/callback/route.ts` | Rewrite only the `createClient` import to the app's server client factory |
@@ -197,7 +213,7 @@ Then:
 - Replace a hand-written `app/auth/callback/route.ts` with the asset (`createAuthCallbackHandler`), and a login page `CallbackError` component with `<AuthCallbackError />`.
 - Keep old email-link routes (`/api/auth/confirm`, `/api/auth/callback`) for at least 24 hours after deploy, so links that were already sent still work. Record their removal as a follow-up and remove them from the proxy's public list at the same time.
 - An old `/auth/error` page becomes unused. Delete it, or leave it and say so.
-- Update the E2E selectors. The package IDs are `login-email`, `login-password`, `signup-email`, `signup-password`, `signup-confirm-password`, `forgot-email`, `new-password`, `confirm-new-password`, `change-current-password`, `change-new-password` and `change-confirm-password`. The buttons are "Sign in", "Create account", "Send reset link", "Update password", "Change password" and "Resend confirmation email". Supabase error text, such as "Invalid login credentials", is shown unchanged; "Email not confirmed" is replaced by "Confirm your email address before signing in…".
+- Update the E2E selectors. The package IDs are `login-email`, `login-password`, `signup-email`, `signup-password`, `signup-confirm-password`, `forgot-email`, `new-password`, `confirm-new-password`, `change-current-password`, `change-new-password` and `change-confirm-password`. The buttons are "Iniciar sesión", "Crear cuenta", "Enviar enlace", "Actualizar contraseña", "Cambiar contraseña" and "Reenviar correo de confirmación". Supabase errors are translated by code: "Invalid login credentials" shows as "Correo o contraseña incorrectos.", "Email not confirmed" as "Confirma tu correo antes de iniciar sesión…".
 - Remove test cases, not whole files, that exercise only deleted code, such as server-action errors on login or `NEXT_REDIRECT` flashes. List each removed case in the report.
 - Tests for old email-link routes: port each case to `/auth/callback` now. Expect `/login?error=link_invalid` or `link_incomplete` and the fixed messages, and expect `type=recovery` and `type=invite` to go to `/reset-password`. Add a case for `/login?error=<arbitrary text>` showing the generic message. The old tests stay until the old routes are deleted.
 
@@ -214,14 +230,14 @@ flows are done, repeat at least the recovery flow on a preview deployment.
 | Flow | Expected |
 | --- | --- |
 | Signed out, open `/` | Redirected to `/login`, background visible, forms styled |
-| Wrong password | Supabase error shown in the form |
+| Wrong password | "Correo o contraseña incorrectos." in the form |
 | Correct password | Lands on `/`; opening `/login` now redirects to `/` |
 | Signed out, open `/forgot-password` | Page renders (not redirected) |
 | Request reset → email link | Link is `<this app>/auth/callback?token_hash=…&type=recovery` → `/reset-password` → new password → `/` |
 | Signed in with a password, open `/reset-password` | Redirected to `/` |
 | Open the same recovery link again | `/login?error=link_invalid` with the fixed message |
 | Admin invite (if the app sends them) → email link | `/reset-password` → first password → `/` |
-| Sign in with an unconfirmed account | "Confirm your email address…" and a working "Resend confirmation email" |
+| Sign in with an unconfirmed account | "Confirma tu correo…" and a working "Reenviar correo de confirmación" |
 | `/login?error=anything-else` | Generic fixed message; the raw value is never displayed |
 | Signup (if enabled) → email link | Lands on `/`. The app's authorization handles a user with no role |
 
@@ -239,6 +255,7 @@ yourself go on the report as user actions, never as passed.
 | Domain missing from Redirect URLs | Email links open a different Rhino app (the Site URL) | Allowlist production, preview and localhost |
 | Package proxy with a hand-written callback | Recovery and invite links bounce from `/reset-password` to `/`: only the package callback sets the set-password cookie | `createAuthCallbackHandler` with `createAuthProxy` or `getAuthRedirect` |
 | `AuthLayout` in every page | Titles and backgrounds drift between pages | Render it once in `app/(auth)/layout.tsx` |
+| App text around a package form (own heading, links, notices) | Screens drift and mix languages: Origin and Stock showed Spanish headings around English forms | Render the package's screen; the page file holds nothing else |
 | Proxy public list has only `/login` and `/signup` | `/forgot-password` and email links bounce to `/login` | Guest-only plus open route classes |
 | Rendering `searchParams.get('error')` text | Anyone can put their own text on the login page with a crafted link | `<AuthCallbackError />` |
 | Different `minLength` on signup and reset | Users can set passwords that sign-in or reset rejects | One `MIN_PASSWORD_LENGTH` |
