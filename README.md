@@ -49,6 +49,7 @@ Package responsibilities:
 - Deployment-aware email redirect URLs (`${origin}/auth/callback`).
 - The `/auth/callback` route handler: verifies email links, routes recovery and invite links to the set-password page, and sends failures to `/login?error=<code>`.
 - The proxy's session refresh and page-redirect decision.
+- The session cookie's scope: shared by every app under `app.rhinoautoglass.mx`, host-only elsewhere (see Shared session).
 
 Consuming app responsibilities:
 
@@ -63,16 +64,75 @@ Create a browser client in `lib/supabase-browser.ts`:
 
 ```ts
 import { createBrowserClient } from '@supabase/ssr'
+import { getAuthCookieOptions } from '@rhino-automotive-glass/auth-ui'
 
 export function createClient() {
   return createBrowserClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
+    {
+      // window is missing while a client component renders on the server.
+      cookieOptions: getAuthCookieOptions(
+        typeof window === 'undefined' ? undefined : window.location.hostname,
+      ),
+    },
   )
 }
 ```
 
+And a server client in `lib/supabase-server.ts`, importing the helper from `/server`:
+
+```ts
+import { createServerClient } from '@supabase/ssr'
+import { cookies, headers } from 'next/headers'
+import { getAuthCookieOptions } from '@rhino-automotive-glass/auth-ui/server'
+
+export async function createClient() {
+  const cookieStore = await cookies()
+  const host = (await headers()).get('host')
+
+  return createServerClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
+    {
+      cookieOptions: getAuthCookieOptions(host),
+      cookies: {
+        getAll() {
+          return cookieStore.getAll()
+        },
+        setAll(cookiesToSet) {
+          try {
+            cookiesToSet.forEach(({ name, value, options }) =>
+              cookieStore.set(name, value, options),
+            )
+          } catch {
+            // A server component cannot set cookies; the proxy refreshes the session.
+          }
+        },
+      },
+    },
+  )
+}
+```
+
+Every other `createServerClient` or `createBrowserClient` in the app that uses the session cookie (a sign-out route, for example) passes the same `cookieOptions`. A client created only with a Bearer token needs none.
+
 Use the same variable names in every Vercel environment. Vercel preview deployments need their own environment values.
+
+## Shared session
+
+Since 0.8.0, the Rhino apps share one sign-in in production. They are served from one zone: Rhino Access at `app.rhinoautoglass.mx`, each other app at `<name>.app.rhinoautoglass.mx`. On those hosts `getAuthCookieOptions(host)` returns `{ domain: 'app.rhinoautoglass.mx' }` (`AUTH_COOKIE_DOMAIN`), so the Supabase session cookie covers every app:
+
+- Signing in to one app signs you in to all of them.
+- Signing out of one app signs you out of all of them.
+
+The public site (`rhinoautoglass.mx`, `www`) is outside the zone and never receives the cookie.
+
+On every other host it returns `{}` and the cookie stays host-only, exactly as before. That covers `*.vercel.app`, preview deployments and localhost. A browser rejects a cookie whose domain does not match the page, so the domain must never be set there.
+
+The proxy applies the options itself. The app's browser and server clients must pass them too (see Supabase clients). One client without them writes a host-only cookie on a zone host, which sits beside the shared one under the same name and confuses sign-in and sign-out. For the same reason, every app ships 0.8.0 with its clients updated before its zone domain goes live, so the first cookie written on the new host is already the shared one.
+
+All apps share one Supabase project and the default cookie name (`sb-<project-ref>-auth-token`), so they read the same session. Never set a custom `cookieOptions.name` or `storageKey` in one app.
 
 ## Pages
 
@@ -297,7 +357,7 @@ export async function proxy(request: NextRequest) {
 }
 ```
 
-`updateAuthSession` calls `supabase.auth.getClaims()`, which verifies the JWT locally when the project uses asymmetric signing keys. Refreshed cookies go on `session.response`, and redirects carry them. Cookies from a refresh token the server no longer knows (`refresh_token_not_found`) are cleared, so the user is plainly signed out. Redirects are sent with `Cache-Control: private, no-store`.
+`updateAuthSession` calls `supabase.auth.getClaims()`, which verifies the JWT locally when the project uses asymmetric signing keys. Refreshed cookies go on `session.response`, and redirects carry them. Cookies from a refresh token the server no longer knows (`refresh_token_not_found`) are cleared, so the user is plainly signed out. Both the refreshed cookies and the clearing use `getAuthCookieOptions(request.nextUrl.hostname)`, so on a zone host they carry the shared domain (see Shared session). Redirects are sent with `Cache-Control: private, no-store`.
 
 `/reset-password` sets a password without asking for the current one, so a signed-in user may open it only while the `rhino-auth-set-password` cookie names them. `createAuthCallbackHandler` sets that cookie (httpOnly, 30 minutes) after a recovery or invite link, for the user the link signed in. An app that uses `getAuthRedirect` or `createAuthProxy` therefore needs the package callback too; with a hand-written one, recovery and invite links bounce to `/`.
 
@@ -423,6 +483,9 @@ import {
   AUTH_CALLBACK_ERRORS,
   MIN_PASSWORD_LENGTH,
   authCallbackErrorMessage,
+  // For the browser client:
+  AUTH_COOKIE_DOMAIN,
+  getAuthCookieOptions,
 } from '@rhino-automotive-glass/auth-ui'
 
 import type {
@@ -448,6 +511,9 @@ import {
   GUEST_ONLY_PATHS,
   MIN_PASSWORD_LENGTH,
   authCallbackErrorMessage,
+  // For the server client:
+  AUTH_COOKIE_DOMAIN,
+  getAuthCookieOptions,
 } from '@rhino-automotive-glass/auth-ui/server'
 ```
 

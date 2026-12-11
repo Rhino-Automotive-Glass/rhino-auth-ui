@@ -12,28 +12,39 @@ const auth = vi.hoisted(() => ({
   error: null as unknown,
   cookiesToSet: [] as CookieToSet[],
   headers: undefined as Record<string, string> | undefined,
+  cookieOptions: undefined as unknown,
 }))
 
 vi.mock('@supabase/ssr', () => ({
   createServerClient: (
     _url: string,
     _key: string,
-    { cookies }: { cookies: { setAll: (c: CookieToSet[], h?: Record<string, string>) => void } },
-  ) => ({
-    auth: {
-      async getClaims() {
-        if (auth.cookiesToSet.length) cookies.setAll(auth.cookiesToSet, auth.headers)
-        return { data: auth.claims ? { claims: auth.claims } : null, error: auth.error }
-      },
+    {
+      cookies,
+      cookieOptions,
+    }: {
+      cookies: { setAll: (c: CookieToSet[], h?: Record<string, string>) => void }
+      cookieOptions?: unknown
     },
-  }),
+  ) => {
+    auth.cookieOptions = cookieOptions
+    return {
+      auth: {
+        async getClaims() {
+          if (auth.cookiesToSet.length) cookies.setAll(auth.cookiesToSet, auth.headers)
+          return { data: auth.claims ? { claims: auth.claims } : null, error: auth.error }
+        },
+      },
+    }
+  },
 }))
 
 const OPTIONS = { supabaseUrl: 'https://abcd1234.supabase.co', supabaseKey: 'anon-key' }
 const ORIGIN = 'https://app.example.com'
+const ZONE_ORIGIN = 'https://code.app.rhinoautoglass.mx'
 
-function request(path: string, cookie?: string) {
-  return new NextRequest(`${ORIGIN}${path}`, cookie ? { headers: { cookie } } : undefined)
+function request(path: string, cookie?: string, origin = ORIGIN) {
+  return new NextRequest(`${origin}${path}`, cookie ? { headers: { cookie } } : undefined)
 }
 
 describe('createAuthProxy', () => {
@@ -42,6 +53,7 @@ describe('createAuthProxy', () => {
     auth.error = null
     auth.cookiesToSet = []
     auth.headers = undefined
+    auth.cookieOptions = undefined
   })
 
   it('sends signed-out users on protected pages to /login', async () => {
@@ -124,6 +136,7 @@ describe('updateAuthSession', () => {
     auth.error = null
     auth.cookiesToSet = []
     auth.headers = undefined
+    auth.cookieOptions = undefined
   })
 
   it('clears auth cookies when the refresh token is unknown', async () => {
@@ -143,6 +156,36 @@ describe('updateAuthSession', () => {
       ['sb-abcd1234-auth-token.0', ''],
       ['sb-abcd1234-auth-token.1', ''],
     ])
+    expect(session.response.cookies.get('sb-abcd1234-auth-token.0')?.domain).toBeUndefined()
+  })
+
+  it('clears stale cookies with the zone domain on a zone host', async () => {
+    auth.error = new AuthApiError('Invalid Refresh Token: Refresh Token Not Found', 400, 'refresh_token_not_found')
+
+    const session = await updateAuthSession(
+      request(
+        '/orders',
+        'sb-abcd1234-auth-token.0=a; sb-abcd1234-auth-token.1=b; other=keep',
+        ZONE_ORIGIN,
+      ),
+      OPTIONS,
+    )
+
+    for (const name of ['sb-abcd1234-auth-token.0', 'sb-abcd1234-auth-token.1']) {
+      const cookie = session.response.cookies.get(name)
+      expect(cookie?.value).toBe('')
+      expect(cookie?.domain).toBe('app.rhinoautoglass.mx')
+    }
+  })
+
+  it('scopes session cookies to the shared zone on a zone host', async () => {
+    await updateAuthSession(request('/', undefined, ZONE_ORIGIN), OPTIONS)
+    expect(auth.cookieOptions).toEqual({ domain: 'app.rhinoautoglass.mx' })
+  })
+
+  it('keeps session cookies host-only outside the zone', async () => {
+    await updateAuthSession(request('/'), OPTIONS)
+    expect(auth.cookieOptions).toEqual({})
   })
 
   it('returns the claims of a signed-in user', async () => {
