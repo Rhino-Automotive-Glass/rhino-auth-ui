@@ -37,4 +37,19 @@ describe('AuthCallbackError', () => {
       expect(alert).not.toHaveTextContent(value)
     },
   )
+
+  it('works in browsers without Object.hasOwn (Safari before 15.4)', () => {
+    // Only the render runs without it: jsdom's own selector engine needs it
+    // for the query below.
+    const hasOwn = Object.getOwnPropertyDescriptor(Object, 'hasOwn')
+    Reflect.deleteProperty(Object, 'hasOwn')
+    try {
+      renderWith('error=link_incomplete')
+    } finally {
+      if (hasOwn) Object.defineProperty(Object, 'hasOwn', hasOwn)
+    }
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Ese enlace está incompleto. Abre el enlace más reciente de tu correo.',
+    )
+  })
 })

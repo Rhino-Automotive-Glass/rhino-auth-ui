@@ -56,4 +56,17 @@ describe('authErrorMessage', () => {
   it('treats a network failure as a connection problem', () => {
     expect(authErrorMessage({ name: 'AuthRetryableFetchError' })).toBe(CONNECTION)
   })
+
+  it('works in browsers without Object.hasOwn (Safari before 15.4)', () => {
+    const hasOwn = Object.getOwnPropertyDescriptor(Object, 'hasOwn')
+    Reflect.deleteProperty(Object, 'hasOwn')
+    try {
+      expect(authErrorMessage({ code: 'invalid_credentials' })).toBe(
+        'Correo o contraseña incorrectos.',
+      )
+      expect(authErrorMessage({ code: 'some_future_code' })).toBe(GENERIC)
+    } finally {
+      if (hasOwn) Object.defineProperty(Object, 'hasOwn', hasOwn)
+    }
+  })
 })
