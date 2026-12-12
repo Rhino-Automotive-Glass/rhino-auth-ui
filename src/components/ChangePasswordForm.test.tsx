@@ -60,6 +60,18 @@ describe('ChangePasswordForm', () => {
     expect(container.firstElementChild).toHaveAttribute('lang', 'es')
   })
 
+  it('marks the success notice as Spanish too', async () => {
+    const user = userEvent.setup()
+    const { client } = createSupabaseClient()
+    render(<ChangePasswordForm supabase={client} />)
+
+    await completeForm(user)
+    await submit(user)
+
+    const notice = await screen.findByText('Tu contraseña se cambió.')
+    expect(notice.closest('[lang="es"]')).not.toBeNull()
+  })
+
   it('checks the current password by signing in, then sends it with the new one', async () => {
     const user = userEvent.setup()
     const onSuccess = vi.fn()

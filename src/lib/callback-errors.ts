@@ -15,8 +15,10 @@ export type AuthCallbackErrorCode = keyof typeof AUTH_CALLBACK_ERRORS
 
 /** Fixed message for a callback error code; unknown codes get the generic one. */
 export function authCallbackErrorMessage(code: string): string {
-  // Object.hasOwn: "toString" and friends must not resolve to prototype members.
-  return Object.hasOwn(AUTH_CALLBACK_ERRORS, code)
+  // An own-property check, so "toString" and friends never resolve to
+  // prototype members. hasOwnProperty.call, not Object.hasOwn: Safari before
+  // 15.4 lacks it.
+  return Object.prototype.hasOwnProperty.call(AUTH_CALLBACK_ERRORS, code)
     ? AUTH_CALLBACK_ERRORS[code as AuthCallbackErrorCode]
     : AUTH_CALLBACK_ERRORS.link_invalid
 }
