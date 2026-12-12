@@ -31,6 +31,7 @@ export default defineConfig({
         'react/jsx-runtime',
         'next',
         'next/image',
+        'next/link',
         'next/navigation',
         'next/server',
         '@supabase/ssr',
@@ -47,6 +48,7 @@ export default defineConfig({
         // other unbundled tools in consuming apps) needs the file extension.
         paths: {
           'next/image': 'next/image.js',
+          'next/link': 'next/link.js',
           'next/navigation': 'next/navigation.js',
           'next/server': 'next/server.js',
         },

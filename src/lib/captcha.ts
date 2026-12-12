@@ -1,6 +1,7 @@
 import type { CaptchaConfig } from '../types'
+import { STRINGS } from './strings'
 
-export const CAPTCHA_REQUIRED_MESSAGE = 'Complete the CAPTCHA check first.'
+export const CAPTCHA_REQUIRED_MESSAGE: string = STRINGS.errors.captchaRequired
 
 /** True when the form must not submit yet: CAPTCHA is on and unsolved. */
 export function captchaMissing(captcha: CaptchaConfig | undefined): boolean {

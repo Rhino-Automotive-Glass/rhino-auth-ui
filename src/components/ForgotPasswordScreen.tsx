@@ -1,0 +1,29 @@
+'use client'
+
+import Link from 'next/link'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { STRINGS } from '../lib/strings'
+import type { CaptchaConfig } from '../types'
+import { ForgotPasswordForm } from './ForgotPasswordForm'
+import { ScreenHeading, screenLinkClass } from './screen-parts'
+
+export interface ForgotPasswordScreenProps {
+  supabase: SupabaseClient
+  captcha?: CaptchaConfig
+}
+
+/**
+ * The whole `/forgot-password` screen, in Spanish. The form sends no
+ * redirectTo, so the email link returns to this app's `/auth/callback`.
+ */
+export function ForgotPasswordScreen({ supabase, captcha }: ForgotPasswordScreenProps) {
+  return (
+    <div className="space-y-6">
+      <ScreenHeading title={STRINGS.forgot.heading} intro={STRINGS.forgot.intro} />
+      <ForgotPasswordForm supabase={supabase} captcha={captcha} className="max-w-none" />
+      <Link href="/login" className={`block text-center text-sm ${screenLinkClass}`}>
+        {STRINGS.links.backToLogin}
+      </Link>
+    </div>
+  )
+}

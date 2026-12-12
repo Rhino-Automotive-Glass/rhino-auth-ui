@@ -28,6 +28,12 @@ describe('AuthLayout', () => {
     expect(background).toHaveAttribute('fetchpriority', 'high')
   })
 
+  it('marks the screen as Spanish, even in an app whose page is English', () => {
+    const { container } = renderLayout('/lang-background.webp')
+
+    expect(container.firstElementChild).toHaveAttribute('lang', 'es')
+  })
+
   it('needs no next.config image settings in the consuming app', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
 

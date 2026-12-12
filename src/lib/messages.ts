@@ -1,11 +1,12 @@
-/** Shown when a Supabase call throws instead of returning an error. */
-export const UNEXPECTED_ERROR_MESSAGE =
-  'Something went wrong. Check your connection and try again.'
+import { STRINGS } from './strings'
 
-export const PASSWORDS_DO_NOT_MATCH = 'Passwords do not match.'
+/** Shown when a Supabase call throws instead of returning an error. */
+export const UNEXPECTED_ERROR_MESSAGE: string = STRINGS.errors.unexpected
+
+export const PASSWORDS_DO_NOT_MATCH: string = STRINGS.errors.passwordsDoNotMatch
 
 export function passwordTooShort(minLength: number): string {
-  return `Password must be at least ${minLength} characters.`
+  return STRINGS.errors.passwordTooShort(minLength)
 }
 
 /**

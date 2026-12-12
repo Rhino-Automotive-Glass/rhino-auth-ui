@@ -2,10 +2,40 @@
 
 Shared Supabase email-and-password authentication for Rhino Automotive Glass Next.js App Router projects: the forms, the email-link callback and the proxy (middleware) session and redirect logic.
 
-- `@rhino-automotive-glass/auth-ui` (client): `AuthLayout`, `LoginForm`, `SignupForm`, `ForgotPasswordForm`, `UpdatePasswordForm`, `ChangePasswordForm`, `AuthCallbackError`.
+- `@rhino-automotive-glass/auth-ui` (client): complete Spanish screens `LoginScreen`, `ForgotPasswordScreen`, `ResetPasswordScreen` and `SignupScreen`; `AuthLayout`; the forms they are built from (`LoginForm`, `SignupForm`, `ForgotPasswordForm`, `UpdatePasswordForm`, `ChangePasswordForm`); `AuthCallbackError`.
 - `@rhino-automotive-glass/auth-ui/server`: `createAuthCallbackHandler`, `createAuthProxy`, `updateAuthSession`, `getAuthRedirect`.
 
-Consuming apps own their pages, Supabase client factories, email templates and authorization (roles, permissions).
+Consuming apps own their route files, Supabase client factories, email templates and authorization (roles, permissions). The login screens' text is the package's, in Spanish.
+
+## Language
+
+Every string the package shows is Spanish (informal "tú"), defined in `src/lib/strings.ts`: labels, buttons, notices, callback messages and password checks. Supabase errors are translated by `error.code`; a code the package doesn't know shows a generic Spanish message, never Supabase's English text, and a network failure shows the connection message. `AuthLayout` and `ChangePasswordForm` set `lang="es"`, so screen readers use Spanish even in an app whose `<html lang>` is `en`.
+
+## Screens
+
+Each auth route renders one screen inside the app's `AuthLayout`, and nothing else:
+
+```tsx
+// app/(auth)/login/page.tsx
+'use client'
+
+import { LoginScreen } from '@rhino-automotive-glass/auth-ui'
+import { createClient } from '@/lib/supabase-browser'
+import { SIGNUP_ENABLED } from '@/lib/auth/constants'
+
+export default function LoginPage() {
+  return <LoginScreen supabase={createClient()} signupEnabled={SIGNUP_ENABLED} />
+}
+```
+
+| Screen | Props | Shows |
+| --- | --- | --- |
+| `LoginScreen` | `supabase`, `redirectTo` (`"/"`), `signupEnabled` (`false`), `captcha?` | heading, `AuthCallbackError`, `LoginForm`, the forgot-password link, then the signup link or the invitation notice |
+| `ForgotPasswordScreen` | `supabase`, `captcha?` | heading and intro, `ForgotPasswordForm`, link back to `/login` |
+| `ResetPasswordScreen` | `supabase`, `minLength` (`MIN_PASSWORD_LENGTH`), `onSuccess?` (full-page navigation to `/`) | heading, `UpdatePasswordForm`, links to `/forgot-password` and `/login` |
+| `SignupScreen` | `supabase`, `minLength` (`MIN_PASSWORD_LENGTH`), `captcha?` | heading and intro, `SignupForm`, link back to `/login`; render it only while signup is open |
+
+The sections under Pages describe the forms the screens are built from. Render a form directly only where no screen fits, such as `ChangePasswordForm` on an account page.
 
 ## Requirements
 
@@ -162,7 +192,7 @@ Only same-origin destinations are followed. Another origin, `//host`, or a `java
 
 Put `<AuthCallbackError />` above the form. When `/auth/callback` sends a failed email link to `/login?error=<code>`, it shows the fixed message for that code, never the query value itself: anyone can craft a `/login?error=…` link. It brings its own Suspense boundary for `useSearchParams`.
 
-When Supabase answers `email_not_confirmed`, the form explains it and offers **Resend confirmation email**, which calls `supabase.auth.resend({ type: 'signup' })` with the callback URL.
+When Supabase answers `email_not_confirmed`, the form explains it and offers **Reenviar correo de confirmación**, which calls `supabase.auth.resend({ type: 'signup' })` with the callback URL.
 
 ### Signup
 
@@ -179,7 +209,7 @@ export default function SignupPage() {
 }
 ```
 
-`SignupForm` detects whether Supabase returned an active session. Projects with Confirm Email enabled show confirmation instructions and a **Resend confirmation email** button; projects with it disabled show an immediately ready account.
+`SignupForm` detects whether Supabase returned an active session. Projects with Confirm Email enabled show confirmation instructions and a **Reenviar correo de confirmación** button; projects with it disabled show an immediately ready account.
 
 ### Forgot password
 
@@ -478,6 +508,11 @@ import {
   UpdatePasswordForm,
   ChangePasswordForm,
   AuthCallbackError,
+  // Complete Spanish screens:
+  LoginScreen,
+  ForgotPasswordScreen,
+  ResetPasswordScreen,
+  SignupScreen,
   // Plain values for client pages:
   AUTH_PATHS,
   AUTH_CALLBACK_ERRORS,
@@ -495,6 +530,10 @@ import type {
   ForgotPasswordFormProps,
   UpdatePasswordFormProps,
   ChangePasswordFormProps,
+  LoginScreenProps,
+  ForgotPasswordScreenProps,
+  ResetPasswordScreenProps,
+  SignupScreenProps,
   CaptchaConfig,
 } from '@rhino-automotive-glass/auth-ui'
 
@@ -540,7 +579,7 @@ Form-specific behavior:
 
 `UpdatePasswordForm` and `ChangePasswordForm` take `supabase`, `onSuccess`, `className` and `minLength`, not `redirectTo`. `ChangePasswordForm` also takes `captcha`.
 
-Input IDs, for end-to-end tests: `login-email`, `login-password`, `signup-email`, `signup-password`, `signup-confirm-password`, `forgot-email`, `new-password`, `confirm-new-password`, `change-current-password`, `change-new-password`, `change-confirm-password`.
+Input IDs, for end-to-end tests: `login-email`, `login-password`, `signup-email`, `signup-password`, `signup-confirm-password`, `forgot-email`, `new-password`, `confirm-new-password`, `change-current-password`, `change-new-password`, `change-confirm-password`. Button names: "Iniciar sesión", "Crear cuenta", "Enviar enlace", "Actualizar contraseña", "Cambiar contraseña", "Reenviar correo de confirmación".
 
 ## Claude Code skill
 

@@ -5,6 +5,8 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { MIN_PASSWORD_LENGTH } from '../lib/auth-routes'
 import { UNEXPECTED_ERROR_MESSAGE, validateNewPassword } from '../lib/messages'
 import { FormError, FormNotice, SubmitButton, TextField } from './ui'
+import { authErrorMessage } from '../lib/auth-errors'
+import { STRINGS } from '../lib/strings'
 
 export interface UpdatePasswordFormProps {
   /** Supabase browser client instance from consuming app */
@@ -80,7 +82,7 @@ export function UpdatePasswordForm({
       const { error: authError } = await supabase.auth.updateUser({ password })
 
       if (authError) {
-        setError(authError.message)
+        setError(authErrorMessage(authError))
         return
       }
 
@@ -98,7 +100,7 @@ export function UpdatePasswordForm({
   if (hasSession === null) {
     return (
       <FormNotice tone="muted" className={className}>
-        Checking your reset link...
+        {STRINGS.reset.checking}
       </FormNotice>
     )
   }
@@ -106,8 +108,7 @@ export function UpdatePasswordForm({
   if (!hasSession) {
     return (
       <FormNotice tone="error" className={className}>
-        This password reset link is no longer valid. It may have expired, been
-        used already, or been opened in a different browser. Request a new one.
+        {STRINGS.reset.invalidLink}
       </FormNotice>
     )
   }
@@ -115,7 +116,7 @@ export function UpdatePasswordForm({
   if (success) {
     return (
       <FormNotice tone="success" className={className}>
-        Your password has been updated. You can now sign in with it.
+        {STRINGS.reset.updated}
       </FormNotice>
     )
   }
@@ -130,7 +131,7 @@ export function UpdatePasswordForm({
 
       <TextField
         id="new-password"
-        label="New password"
+        label={STRINGS.fields.newPassword}
         type="password"
         autoComplete="new-password"
         value={password}
@@ -140,7 +141,7 @@ export function UpdatePasswordForm({
 
       <TextField
         id="confirm-new-password"
-        label="Confirm new password"
+        label={STRINGS.fields.confirmNewPassword}
         type="password"
         autoComplete="new-password"
         value={confirmPassword}
@@ -150,8 +151,8 @@ export function UpdatePasswordForm({
 
       <SubmitButton
         loading={loading}
-        label="Update password"
-        loadingLabel="Updating password..."
+        label={STRINGS.reset.submit}
+        loadingLabel={STRINGS.reset.submitting}
       />
     </form>
   )

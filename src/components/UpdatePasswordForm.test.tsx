@@ -9,7 +9,7 @@ function createSupabaseClient({
   error = null,
 }: {
   hasSession?: boolean
-  error?: { message: string } | null
+  error?: { message: string; code?: string } | null
 } = {}) {
   const getSession = vi.fn().mockResolvedValue({
     data: { session: hasSession ? { access_token: 'token' } : null },
@@ -31,8 +31,8 @@ async function completeForm(
   password = 'new-password-123',
   confirmation = password,
 ) {
-  await user.type(await screen.findByLabelText('New password'), password)
-  await user.type(screen.getByLabelText('Confirm new password'), confirmation)
+  await user.type(await screen.findByLabelText('Nueva contraseña'), password)
+  await user.type(screen.getByLabelText('Confirma la nueva contraseña'), confirmation)
 }
 
 describe('UpdatePasswordForm', () => {
@@ -40,8 +40,8 @@ describe('UpdatePasswordForm', () => {
     const { client } = createSupabaseClient({ hasSession: false })
     render(<UpdatePasswordForm supabase={client} />)
 
-    expect(await screen.findByText(/reset link is no longer valid/)).toBeInTheDocument()
-    expect(screen.queryByLabelText('New password')).not.toBeInTheDocument()
+    expect(await screen.findByText(/ya no es válido/)).toBeInTheDocument()
+    expect(screen.queryByLabelText('Nueva contraseña')).not.toBeInTheDocument()
   })
 
   it('updates the password and reports success', async () => {
@@ -51,10 +51,10 @@ describe('UpdatePasswordForm', () => {
     render(<UpdatePasswordForm supabase={client} onSuccess={onSuccess} />)
 
     await completeForm(user)
-    await user.click(screen.getByRole('button', { name: 'Update password' }))
+    await user.click(screen.getByRole('button', { name: 'Actualizar contraseña' }))
 
     expect(updateUser).toHaveBeenCalledWith({ password: 'new-password-123' })
-    expect(await screen.findByText(/password has been updated/)).toBeInTheDocument()
+    expect(await screen.findByText(/contraseña se actualizó/)).toBeInTheDocument()
     expect(onSuccess).toHaveBeenCalledOnce()
   })
 
@@ -64,10 +64,10 @@ describe('UpdatePasswordForm', () => {
     render(<UpdatePasswordForm supabase={client} />)
 
     await completeForm(user, 'new-password-123', 'different-password')
-    await user.click(screen.getByRole('button', { name: 'Update password' }))
+    await user.click(screen.getByRole('button', { name: 'Actualizar contraseña' }))
 
     expect(updateUser).not.toHaveBeenCalled()
-    expect(screen.getByRole('alert')).toHaveTextContent('Passwords do not match')
+    expect(screen.getByRole('alert')).toHaveTextContent('Las contraseñas no coinciden')
   })
 
   it('enforces the consuming app password minimum', async () => {
@@ -76,21 +76,21 @@ describe('UpdatePasswordForm', () => {
     render(<UpdatePasswordForm supabase={client} minLength={16} />)
 
     await completeForm(user, 'too-short')
-    await user.click(screen.getByRole('button', { name: 'Update password' }))
+    await user.click(screen.getByRole('button', { name: 'Actualizar contraseña' }))
 
     expect(updateUser).not.toHaveBeenCalled()
-    expect(screen.getByRole('alert')).toHaveTextContent('Password must be at least 16 characters')
+    expect(screen.getByRole('alert')).toHaveTextContent('La contraseña debe tener al menos 16 caracteres')
   })
 
   it('shows a Supabase update error', async () => {
     const user = userEvent.setup()
-    const { client } = createSupabaseClient({ error: { message: 'Password rejected' } })
+    const { client } = createSupabaseClient({ error: { message: 'Password rejected', code: 'weak_password' } })
     render(<UpdatePasswordForm supabase={client} />)
 
     await completeForm(user)
-    await user.click(screen.getByRole('button', { name: 'Update password' }))
+    await user.click(screen.getByRole('button', { name: 'Actualizar contraseña' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Password rejected')
+    expect(await screen.findByRole('alert')).toHaveTextContent('La contraseña es demasiado débil. Elige una más segura.')
   })
 
   it('recovers when the update request throws', async () => {
@@ -105,10 +105,10 @@ describe('UpdatePasswordForm', () => {
     render(<UpdatePasswordForm supabase={client} onSuccess={onSuccess} />)
 
     await completeForm(user)
-    await user.click(screen.getByRole('button', { name: 'Update password' }))
+    await user.click(screen.getByRole('button', { name: 'Actualizar contraseña' }))
 
     expect(await screen.findByRole('alert')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Update password' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Actualizar contraseña' })).toBeEnabled()
     expect(onSuccess).not.toHaveBeenCalled()
   })
 })

@@ -2,6 +2,7 @@
 // package.json "exports" map, from both ESM and CommonJS.
 // Run after `npm run build`.
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
@@ -19,8 +20,12 @@ const ENTRIES = {
       'AuthLayout',
       'ChangePasswordForm',
       'ForgotPasswordForm',
+      'ForgotPasswordScreen',
       'LoginForm',
+      'LoginScreen',
+      'ResetPasswordScreen',
       'SignupForm',
+      'SignupScreen',
       'UpdatePasswordForm',
       'authCallbackErrorMessage',
       'getAuthCookieOptions',
@@ -48,6 +53,20 @@ const ENTRIES = {
 
 const USE_CLIENT = /^\s*(?:(['"])use strict\1;?\s*)?(['"])use client\2/
 
+// Next.js modules must stay imports. Bundled, they bring their own copy of
+// Next's router contexts, which the app's router never fills: a bundled
+// next/link is a link without the app's router. List every next/* module the
+// source imports, so a new one cannot be missed in vite.config.ts.
+const NEXT_IMPORT = /from ['"](next(?:\/[\w/-]+)?)['"]/g
+const srcFiles = execFileSync('git', ['ls-files', 'src/*.ts', 'src/*.tsx'], { encoding: 'utf8' })
+  .split('\n')
+  .filter((file) => file && !/\.test\.tsx?$/.test(file))
+const nextModules = new Set(
+  srcFiles.flatMap((file) =>
+    [...readFileSync(new URL(`../${file}`, import.meta.url), 'utf8').matchAll(NEXT_IMPORT)].map((m) => m[1]),
+  ),
+)
+
 for (const [subpath, spec] of Object.entries(ENTRIES)) {
   const specifier = subpath === '.' ? pkg.name : `${pkg.name}/${subpath.slice(2)}`
 
@@ -73,6 +92,15 @@ for (const [subpath, spec] of Object.entries(ENTRIES)) {
       ? require.resolve(specifier)
       : fileURLToPath(import.meta.resolve(specifier))
     const source = readFileSync(entry, 'utf8')
+    for (const name of nextModules) {
+      const escaped = name.replace(/[/]/g, '\\/')
+      // The build adds .js (next/navigation.js) for Node ESM resolution.
+      const imported = new RegExp(`from ["']${escaped}(?:\\.js)?["']|require\\(["']${escaped}(?:\\.js)?["']\\)`)
+      // Only entries whose source uses the module import it.
+      if (source.includes(name)) {
+        assert.match(source, imported, `${entry} inlines ${name} instead of importing it; add it to external in vite.config.ts`)
+      }
+    }
     if (spec.useClient) {
       assert.match(source, USE_CLIENT, `${entry} does not open with a 'use client' directive`)
     } else {

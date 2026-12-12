@@ -9,9 +9,10 @@ import { safeRedirectPath } from '../lib/safe-redirect'
 import type { AuthFormProps } from '../types'
 import { ResendConfirmation } from './ResendConfirmation'
 import { FormError, SubmitButton, TextField } from './ui'
+import { authErrorMessage } from '../lib/auth-errors'
+import { STRINGS } from '../lib/strings'
 
-const EMAIL_NOT_CONFIRMED_MESSAGE =
-  'Confirm your email address before signing in. Use the link in the confirmation email.'
+const EMAIL_NOT_CONFIRMED_MESSAGE: string = STRINGS.errors.emailNotConfirmed
 
 export function LoginForm({
   supabase,
@@ -64,7 +65,7 @@ export function LoginForm({
           setError(EMAIL_NOT_CONFIRMED_MESSAGE)
           setUnconfirmedEmail(email)
         } else {
-          setError(authError.message)
+          setError(authErrorMessage(authError))
         }
         setLoading(false)
         return
@@ -107,17 +108,17 @@ export function LoginForm({
 
       <TextField
         id="login-email"
-        label="Email"
+        label={STRINGS.fields.email}
         type="email"
         autoComplete="email"
         value={email}
         onChange={setEmail}
-        placeholder="you@example.com"
+        placeholder={STRINGS.fields.emailPlaceholder}
       />
 
       <TextField
         id="login-password"
-        label="Password"
+        label={STRINGS.fields.password}
         type="password"
         autoComplete="current-password"
         value={password}
@@ -127,7 +128,7 @@ export function LoginForm({
 
       {captcha?.widget}
 
-      <SubmitButton loading={loading} label="Sign in" loadingLabel="Signing in..." />
+      <SubmitButton loading={loading} label={STRINGS.login.submit} loadingLabel={STRINGS.login.submitting} />
     </form>
   )
 }

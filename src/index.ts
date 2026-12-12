@@ -10,6 +10,15 @@ export type { UpdatePasswordFormProps } from './components/UpdatePasswordForm'
 export { ChangePasswordForm } from './components/ChangePasswordForm'
 export type { ChangePasswordFormProps } from './components/ChangePasswordForm'
 export { AuthCallbackError } from './components/AuthCallbackError'
+// Complete Spanish screens: apps render these, not the forms plus their own text.
+export { LoginScreen } from './components/LoginScreen'
+export type { LoginScreenProps } from './components/LoginScreen'
+export { ForgotPasswordScreen } from './components/ForgotPasswordScreen'
+export type { ForgotPasswordScreenProps } from './components/ForgotPasswordScreen'
+export { ResetPasswordScreen } from './components/ResetPasswordScreen'
+export type { ResetPasswordScreenProps } from './components/ResetPasswordScreen'
+export { SignupScreen } from './components/SignupScreen'
+export type { SignupScreenProps } from './components/SignupScreen'
 export type { AuthFormProps, CaptchaConfig } from './types'
 
 // Plain values for client pages. Server code (route handlers, proxy) imports

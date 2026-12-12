@@ -7,7 +7,7 @@ import { LoginForm } from './LoginForm'
 
 vi.mock('../lib/navigation', () => ({ navigateTo: vi.fn() }))
 
-function createSupabaseClient(error: { message: string } | null = null) {
+function createSupabaseClient(error: { message: string; code?: string } | null = null) {
   const signInWithPassword = vi.fn().mockResolvedValue({
     data: { user: error ? null : { id: 'user-1' }, session: error ? null : { access_token: 'token' } },
     error,
@@ -20,9 +20,9 @@ function createSupabaseClient(error: { message: string } | null = null) {
 }
 
 async function signIn(user: ReturnType<typeof userEvent.setup>) {
-  await user.type(screen.getByLabelText('Email'), 'user@example.com')
-  await user.type(screen.getByLabelText('Password'), 'password-123')
-  await user.click(screen.getByRole('button', { name: 'Sign in' }))
+  await user.type(screen.getByLabelText('Correo electrónico'), 'user@example.com')
+  await user.type(screen.getByLabelText('Contraseña'), 'password-123')
+  await user.click(screen.getByRole('button', { name: 'Iniciar sesión' }))
 }
 
 describe('LoginForm', () => {
@@ -35,9 +35,9 @@ describe('LoginForm', () => {
     const { client, signInWithPassword } = createSupabaseClient()
     render(<LoginForm supabase={client} />)
 
-    await user.type(screen.getByLabelText('Email'), 'not-an-email')
-    await user.type(screen.getByLabelText('Password'), 'password-123')
-    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    await user.type(screen.getByLabelText('Correo electrónico'), 'not-an-email')
+    await user.type(screen.getByLabelText('Contraseña'), 'password-123')
+    await user.click(screen.getByRole('button', { name: 'Iniciar sesión' }))
 
     expect(signInWithPassword).not.toHaveBeenCalled()
   })
@@ -48,9 +48,9 @@ describe('LoginForm', () => {
     const { client, signInWithPassword } = createSupabaseClient()
     render(<LoginForm supabase={client} onSuccess={onSuccess} />)
 
-    await user.type(screen.getByLabelText('Email'), 'user@example.com')
-    await user.type(screen.getByLabelText('Password'), 'password-123')
-    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    await user.type(screen.getByLabelText('Correo electrónico'), 'user@example.com')
+    await user.type(screen.getByLabelText('Contraseña'), 'password-123')
+    await user.click(screen.getByRole('button', { name: 'Iniciar sesión' }))
 
     expect(signInWithPassword).toHaveBeenCalledWith({
       email: 'user@example.com',
@@ -61,14 +61,16 @@ describe('LoginForm', () => {
 
   it('shows a Supabase sign-in error', async () => {
     const user = userEvent.setup()
-    const { client } = createSupabaseClient({ message: 'Invalid login credentials' })
+    const { client } = createSupabaseClient({ message: 'Invalid login credentials', code: 'invalid_credentials' })
     render(<LoginForm supabase={client} />)
 
-    await user.type(screen.getByLabelText('Email'), 'user@example.com')
-    await user.type(screen.getByLabelText('Password'), 'wrong-password')
-    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    await user.type(screen.getByLabelText('Correo electrónico'), 'user@example.com')
+    await user.type(screen.getByLabelText('Contraseña'), 'wrong-password')
+    await user.click(screen.getByRole('button', { name: 'Iniciar sesión' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Invalid login credentials')
+    const alertEl = await screen.findByRole('alert')
+    expect(alertEl).toHaveTextContent('Correo o contraseña incorrectos.')
+    expect(alertEl).not.toHaveTextContent('Invalid login credentials')
   })
 
   it('navigates the whole page to redirectTo after sign-in', async () => {
@@ -117,7 +119,7 @@ describe('LoginForm', () => {
       window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
     })
 
-    expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Iniciar sesión' })).toBeEnabled()
   })
 
   it('recovers when the sign-in request throws', async () => {
@@ -129,7 +131,7 @@ describe('LoginForm', () => {
     await signIn(user)
 
     expect(await screen.findByRole('alert')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Iniciar sesión' })).toBeEnabled()
     expect(navigateTo).not.toHaveBeenCalled()
   })
 })
@@ -144,13 +146,13 @@ describe('LoginForm with CAPTCHA', () => {
     await signIn(user)
 
     expect(signInWithPassword).not.toHaveBeenCalled()
-    expect(screen.getByRole('alert')).toHaveTextContent('Complete the CAPTCHA check first.')
+    expect(screen.getByRole('alert')).toHaveTextContent('Completa primero la verificación CAPTCHA.')
   })
 
   it('sends the token and asks for a fresh one after the attempt', async () => {
     const user = userEvent.setup()
     const onUsed = vi.fn()
-    const { client, signInWithPassword } = createSupabaseClient({ message: 'Invalid login credentials' })
+    const { client, signInWithPassword } = createSupabaseClient({ message: 'Invalid login credentials', code: 'invalid_credentials' })
     render(<LoginForm supabase={client} captcha={{ token: 'captcha-token', onUsed }} />)
 
     await signIn(user)
@@ -165,7 +167,7 @@ describe('LoginForm with CAPTCHA', () => {
 })
 
 describe('LoginForm with an unconfirmed email', () => {
-  function createUnconfirmedClient(resendError: { message: string } | null = null) {
+  function createUnconfirmedClient(resendError: { message: string; code?: string } | null = null) {
     const signInWithPassword = vi.fn().mockResolvedValue({
       data: { user: null, session: null },
       error: { message: 'Email not confirmed', code: 'email_not_confirmed' },
@@ -183,40 +185,43 @@ describe('LoginForm with an unconfirmed email', () => {
     render(<LoginForm supabase={client} />)
 
     await signIn(user)
-    expect(await screen.findByRole('alert')).toHaveTextContent('Confirm your email address')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Confirma tu correo antes de iniciar sesión')
 
-    await user.click(screen.getByRole('button', { name: 'Resend confirmation email' }))
+    await user.click(screen.getByRole('button', { name: 'Reenviar correo de confirmación' }))
 
     expect(resend).toHaveBeenCalledWith({
       type: 'signup',
       email: 'user@example.com',
       options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
     })
-    expect(await screen.findByRole('status')).toHaveTextContent('a new link is on its way')
+    expect(await screen.findByRole('status')).toHaveTextContent('te enviamos un enlace nuevo')
   })
 
   it('shows a resend error such as a rate limit', async () => {
     const user = userEvent.setup()
     const { client } = createUnconfirmedClient({
       message: 'For security purposes, you can only request this after 42 seconds.',
+      code: 'over_email_send_rate_limit',
     })
     render(<LoginForm supabase={client} />)
 
     await signIn(user)
-    await user.click(await screen.findByRole('button', { name: 'Resend confirmation email' }))
+    await user.click(await screen.findByRole('button', { name: 'Reenviar correo de confirmación' }))
 
-    expect(await screen.findByText(/only request this after 42 seconds/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Resend confirmation email' })).toBeEnabled()
+    expect(await screen.findByText('Se enviaron demasiados correos. Espera unos minutos e intenta de nuevo.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Reenviar correo de confirmación' })).toBeEnabled()
   })
 
   it('does not offer a resend for other sign-in errors', async () => {
     const user = userEvent.setup()
-    const { client } = createSupabaseClient({ message: 'Invalid login credentials' })
+    const { client } = createSupabaseClient({ message: 'Invalid login credentials', code: 'invalid_credentials' })
     render(<LoginForm supabase={client} />)
 
     await signIn(user)
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Invalid login credentials')
-    expect(screen.queryByRole('button', { name: 'Resend confirmation email' })).not.toBeInTheDocument()
+    const alertEl = await screen.findByRole('alert')
+    expect(alertEl).toHaveTextContent('Correo o contraseña incorrectos.')
+    expect(alertEl).not.toHaveTextContent('Invalid login credentials')
+    expect(screen.queryByRole('button', { name: 'Reenviar correo de confirmación' })).not.toBeInTheDocument()
   })
 })

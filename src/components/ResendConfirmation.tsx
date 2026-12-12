@@ -5,6 +5,8 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { CAPTCHA_REQUIRED_MESSAGE, captchaMissing, captchaOption } from '../lib/captcha'
 import { UNEXPECTED_ERROR_MESSAGE } from '../lib/messages'
 import type { CaptchaConfig } from '../types'
+import { authErrorMessage } from '../lib/auth-errors'
+import { STRINGS } from '../lib/strings'
 
 /**
  * "Resend confirmation email" for an account whose signup is not confirmed
@@ -44,7 +46,7 @@ export function ResendConfirmation({
       })
 
       if (authError) {
-        setError(authError.message)
+        setError(authErrorMessage(authError))
         return
       }
 
@@ -60,8 +62,7 @@ export function ResendConfirmation({
   if (sent) {
     return (
       <p role="status" className="text-sm text-slate-600">
-        If that account still needs confirming, a new link is on its way. Check
-        your inbox and spam folder.
+        {STRINGS.resend.sent}
       </p>
     )
   }
@@ -79,7 +80,7 @@ export function ResendConfirmation({
         disabled={sending}
         className="text-sm font-medium text-blue-600 hover:text-blue-500 disabled:opacity-50 disabled:pointer-events-none"
       >
-        {sending ? 'Sending confirmation email...' : 'Resend confirmation email'}
+        {sending ? STRINGS.resend.sending : STRINGS.resend.button}
       </button>
     </div>
   )
