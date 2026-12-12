@@ -8,9 +8,12 @@ const ORIGIN = 'https://app.example.com'
 function setup({
   verifyError = null,
   exchangeError = null,
+  redirectType = null,
 }: {
   verifyError?: { message: string; code?: string; status?: number } | null
   exchangeError?: { message: string; code?: string; status?: number } | null
+  // supabase-js marks a PKCE code started by resetPasswordForEmail 'recovery'.
+  redirectType?: string | null
 } = {}) {
   // supabase-js returns { user, session } on success and nulls on failure.
   const user = { id: 'user-1', email: 'user@example.com' }
@@ -19,7 +22,10 @@ function setup({
       ? { data: { user: null, session: null }, error }
       : { data: { user, session: { access_token: 'jwt', user } }, error: null }
   const verifyOtp = vi.fn().mockResolvedValue(result(verifyError))
-  const exchangeCodeForSession = vi.fn().mockResolvedValue(result(exchangeError))
+  const exchanged = result(exchangeError)
+  const exchangeCodeForSession = vi.fn().mockResolvedValue(
+    exchangeError ? exchanged : { ...exchanged, data: { ...exchanged.data, redirectType } },
+  )
   const createClient = vi.fn(
     async () => ({ auth: { verifyOtp, exchangeCodeForSession } }) as unknown as SupabaseClient,
   )
@@ -79,6 +85,16 @@ describe('createAuthCallbackHandler', () => {
     expect(await call(GET, '?code=pkce-1&next=/settings')).toBe(`${ORIGIN}/settings`)
     expect(exchangeCodeForSession).toHaveBeenCalledWith('pkce-1')
   })
+
+  // Supabase's default email template sends ?code= links with no type. The
+  // code itself says it came from a password reset.
+  it.each(['', '&next=/dashboard'])(
+    'sends a PKCE recovery link to the set-password page (query: code%s)',
+    async (extra) => {
+      const { GET } = setup({ redirectType: 'recovery' })
+      expect(await call(GET, `?code=pkce-1${extra}`)).toBe(`${ORIGIN}/reset-password`)
+    },
+  )
 
   it('sends a rejected token hash to login with a fixed code and logs no token', async () => {
     const { GET, onError } = setup({
@@ -192,5 +208,11 @@ describe('set-password cookie', () => {
 
   it('is not set for a PKCE link that continues elsewhere', async () => {
     expect(await setPasswordCookie('?code=pkce-1&next=/settings')).toBeUndefined()
+  })
+
+  it('is set for a PKCE recovery link with no next', async () => {
+    const { GET } = setup({ redirectType: 'recovery' })
+    const response = await GET(new Request(`${ORIGIN}/auth/callback?code=pkce-1`))
+    expect(response.cookies.get('rhino-auth-set-password')?.value).toBe('user-1')
   })
 })
