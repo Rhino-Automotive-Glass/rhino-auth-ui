@@ -52,7 +52,7 @@ also reports uncommitted edits under `skills/`.
 
 | Decision | Standard |
 | --- | --- |
-| Package | `@rhino-automotive-glass/auth-ui` 0.9.0 or newer, same version in every app (`npm view @rhino-automotive-glass/auth-ui version`). Needs `@supabase/supabase-js` 2.93+ and `@supabase/ssr` 0.8+ |
+| Package | `@rhino-automotive-glass/auth-ui` 0.9.1 or newer, same version in every app (`npm view @rhino-automotive-glass/auth-ui version`). Needs `@supabase/supabase-js` 2.93+ and `@supabase/ssr` 0.8+ |
 | Pages | `/login`, `/forgot-password`, `/reset-password` and `/signup`. Each page renders the package's screen (`LoginScreen`, `ForgotPasswordScreen`, `ResetPasswordScreen`, `SignupScreen`) and nothing else. `/signup` calls `notFound()` while `SIGNUP_ENABLED` is false: every Rhino app is invite-only since 2026-12-10 |
 | Layout | `app/(auth)/layout.tsx` renders `AuthLayout` once, with the app's title and Spanish subtitle from App names below |
 | Language | Spanish (informal "tú"), all of it from the package: screens, forms, notices, callback messages, and Supabase errors, translated by `error.code` (unknown codes get a generic Spanish message, never Supabase's English). Apps write no login text. `AuthLayout` and `ChangePasswordForm` set `lang="es"`, so apps whose `<html lang>` is `en` still read correctly (decided 2026-12-11) |
