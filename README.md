@@ -226,9 +226,9 @@ export default function ForgotPasswordPage() {
 }
 ```
 
-The reset email links to `${origin}/auth/callback`. The callback verifies the token, stores the recovery session in cookies, and sends `type=recovery` links to `/reset-password`, which renders `UpdatePasswordForm`.
+The reset email links to `${origin}/auth/callback`. The callback verifies the token, stores the recovery session in cookies, and sends `type=recovery` links to `/reset-password`, which renders `UpdatePasswordForm`. A `?code=` link from Supabase's default `{{ .ConfirmationURL }}` template goes there too: supabase-js reports a code that came from a password reset as `redirectType: 'recovery'` (since 0.9.2).
 
-`resetPath` is deprecated. It is only for projects whose Reset Password template still uses Supabase's default `{{ .ConfirmationURL }}` (PKCE code links). It adds `?next=<resetPath>` to the callback URL. Do not pass it with token-hash templates (`{{ .RedirectTo }}?token_hash=…`): the template appends its own `?`, the link ends up with two query strings, and recovery fails. The Rhino apps share token-hash templates, so they never pass it.
+`resetPath` is deprecated and, since 0.9.2, not needed even with Supabase's default `{{ .ConfirmationURL }}` template (PKCE code links): the callback recognises a recovery code itself. It adds `?next=<resetPath>` to the callback URL. Do not pass it with token-hash templates (`{{ .RedirectTo }}?token_hash=…`): the template appends its own `?`, the link ends up with two query strings, and recovery fails. The Rhino apps share token-hash templates, so they never pass it.
 
 ### Update password
 
@@ -324,7 +324,7 @@ It handles:
 | --- | --- |
 | `?token_hash=…&type=recovery` or `type=invite` | `verifyOtp`, then `/reset-password` to choose a password, with the set-password cookie (see Proxy). `next` cannot skip this: an invited user has no password yet |
 | `?token_hash=…&type=signup` (or `email`, `magiclink`, `email_change`) | `verifyOtp`, then the same-origin `next` parameter, or `/` |
-| `?code=…` (PKCE) | `exchangeCodeForSession`, then `next` or `/` |
+| `?code=…` (PKCE) | `exchangeCodeForSession`. A code from a password reset (`redirectType: 'recovery'`) goes to `/reset-password` with the set-password cookie, and `next` cannot skip it; any other code goes to `next` or `/` |
 | `?error=…` from Supabase, a rejected token or code, an unknown type | `/login?error=link_invalid` |
 | No token or code | `/login?error=link_incomplete` |
 

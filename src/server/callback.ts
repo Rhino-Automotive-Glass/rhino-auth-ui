@@ -147,10 +147,15 @@ export function createAuthCallbackHandler(options: AuthCallbackOptions) {
         })
       }
 
-      const destination = new URL(next, origin)
+      // A reset email from Supabase's default template links here with only
+      // ?code=, no type. supabase-js remembers that the code came from
+      // resetPasswordForEmail and reports redirectType 'recovery'. Like a
+      // recovery token hash, next cannot skip choosing a password.
+      const isRecovery = 'redirectType' in data && data.redirectType === 'recovery'
+      const destination = new URL(isRecovery ? resetPasswordPath : next, origin)
       const response = NextResponse.redirect(destination)
-      // A PKCE recovery link continues to the set-password page through next
-      // (ForgotPasswordForm's deprecated resetPath). Only a link started in
+      // A PKCE recovery link reaches the set-password page that way, or through
+      // next (ForgotPasswordForm's deprecated resetPath). Only a link started in
       // this browser can be exchanged, so next cannot grant this to a stranger.
       if (destination.pathname === resetPasswordPath) {
         allowSetPassword(response, data.user?.id, origin)
