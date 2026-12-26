@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import type { AuthDeployment } from './lib/deployment'
 
 /**
  * CAPTCHA for forms that Supabase's CAPTCHA protection guards (sign-in,
@@ -35,4 +36,12 @@ export interface AuthFormProps {
    * form refuses to submit until `captcha.token` is set.
    */
   captcha?: CaptchaConfig
+  /**
+   * This app's installation (see createAuthDeployment). With it, email links
+   * return to `deployment.siteOrigin` (not `window.location.origin`), an
+   * explicit `redirectTo` must be on one of the installation's apps, and
+   * LoginForm's destination is checked against the deployment. Without it,
+   * the 0.9.x behavior.
+   */
+  deployment?: AuthDeployment
 }

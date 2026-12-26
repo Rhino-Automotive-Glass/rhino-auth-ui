@@ -1,3 +1,5 @@
+import { isSameOriginPath } from './deployment'
+
 /**
  * Returns `value` as a same-origin path (path, query and hash), or `fallback`
  * when it is missing, malformed or leads to another origin.
@@ -7,6 +9,11 @@
  * so "/\t/evil.example" becomes "//evil.example", and it reads "\" as "/".
  * Non-HTTP schemes such as "javascript:" have an opaque origin and are
  * rejected too.
+ *
+ * The resolved path is checked again: dot segments can normalize to a
+ * protocol-relative path ("/.//evil.example" resolves to "//evil.example",
+ * which a browser or a second `new URL` reads as another host). Since 0.10.0
+ * such values fall back instead of being returned.
  */
 export function safeRedirectPath(
   value: string | null | undefined,
@@ -23,5 +30,6 @@ export function safeRedirectPath(
   }
 
   if (url.origin !== new URL(origin).origin) return fallback
-  return `${url.pathname}${url.search}${url.hash}`
+  const path = `${url.pathname}${url.search}${url.hash}`
+  return isSameOriginPath(path, origin) ? path : fallback
 }

@@ -17,3 +17,19 @@ export { AUTH_CALLBACK_ERRORS, authCallbackErrorMessage } from '../lib/callback-
 export type { AuthCallbackErrorCode } from '../lib/callback-errors'
 export { safeRedirectPath } from '../lib/safe-redirect'
 export { AUTH_COOKIE_DOMAIN, getAuthCookieOptions } from '../lib/cookie-domain'
+export {
+  AuthDeploymentError,
+  RHINO_LEGACY_COOKIE_MODE,
+  authDeploymentFromEnv,
+  createAuthDeployment,
+  getAuthCallbackUrl,
+  isDeploymentHost,
+  resolveAuthRedirect,
+} from '../lib/deployment'
+export type {
+  AuthCookieMode,
+  AuthCookieOptions,
+  AuthDeployment,
+  AuthDeploymentEnv,
+  ResolveAuthRedirectOptions,
+} from '../lib/deployment'

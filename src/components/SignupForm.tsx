@@ -8,6 +8,7 @@ import type { AuthFormProps } from '../types'
 import { ResendConfirmation } from './ResendConfirmation'
 import { FormError, FormNotice, SubmitButton, TextField } from './ui'
 import { authErrorMessage } from '../lib/auth-errors'
+import { resolveEmailRedirect } from '../lib/deployment'
 import { STRINGS } from '../lib/strings'
 
 export interface SignupFormProps extends AuthFormProps {
@@ -22,6 +23,7 @@ export function SignupForm({
   className = '',
   minLength = MIN_PASSWORD_LENGTH,
   captcha,
+  deployment,
 }: SignupFormProps) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -46,6 +48,16 @@ export function SignupForm({
       return
     }
 
+    // Before any request: a refused redirectTo sends nothing and leaves the
+    // CAPTCHA token unspent.
+    let emailRedirectTo: string
+    try {
+      emailRedirectTo = callbackUrl()
+    } catch {
+      setError(UNEXPECTED_ERROR_MESSAGE)
+      return
+    }
+
     setLoading(true)
 
     try {
@@ -53,7 +65,7 @@ export function SignupForm({
         email,
         password,
         options: {
-          emailRedirectTo: callbackUrl(),
+          emailRedirectTo,
           ...captchaOption(captcha),
         },
       })
@@ -78,8 +90,11 @@ export function SignupForm({
 
   // Always send the callback URL explicitly. The shared email templates build
   // links from {{ .RedirectTo }}, so each deployment (production, Vercel
-  // preview, localhost) gets its own links back.
+  // preview, localhost) gets its own links back. With a deployment, the
+  // configured site origin, never the page's; a redirectTo off the
+  // installation throws, which the form reports as an unexpected error.
   function callbackUrl() {
+    if (deployment) return resolveEmailRedirect(redirectTo, deployment)
     return redirectTo ?? `${window.location.origin}${AUTH_PATHS.callback}`
   }
 

@@ -6,6 +6,7 @@ import { CAPTCHA_REQUIRED_MESSAGE, captchaMissing, captchaOption } from '../lib/
 import { UNEXPECTED_ERROR_MESSAGE } from '../lib/messages'
 import { navigateTo } from '../lib/navigation'
 import { safeRedirectPath } from '../lib/safe-redirect'
+import { getAuthCallbackUrl, resolveAuthRedirect } from '../lib/deployment'
 import type { AuthFormProps } from '../types'
 import { ResendConfirmation } from './ResendConfirmation'
 import { FormError, SubmitButton, TextField } from './ui'
@@ -14,13 +15,24 @@ import { STRINGS } from '../lib/strings'
 
 const EMAIL_NOT_CONFIRMED_MESSAGE: string = STRINGS.errors.emailNotConfirmed
 
+export interface LoginFormProps extends AuthFormProps {
+  /**
+   * With `deployment` only: `redirectTo` may also be an absolute URL on
+   * another app of the installation (`deployment.appOrigins`). Default false:
+   * the destination must be a path on this app.
+   */
+  allowAppRedirect?: boolean
+}
+
 export function LoginForm({
   supabase,
   redirectTo,
   onSuccess,
   className = '',
   captcha,
-}: AuthFormProps) {
+  deployment,
+  allowAppRedirect = false,
+}: LoginFormProps) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -87,7 +99,11 @@ export function LoginForm({
     // Leave the button disabled: the page is about to unload. Only same-origin
     // destinations are followed, so an app that forwards a ?next= query value
     // here cannot be turned into an open redirect or a javascript: URL.
-    navigateTo(safeRedirectPath(redirectTo, window.location.origin))
+    navigateTo(
+      deployment
+        ? resolveAuthRedirect(redirectTo, deployment, { allowAppOrigins: allowAppRedirect })
+        : safeRedirectPath(redirectTo, window.location.origin),
+    )
   }
 
   return (
@@ -101,7 +117,11 @@ export function LoginForm({
         <ResendConfirmation
           supabase={supabase}
           email={unconfirmedEmail}
-          emailRedirectTo={`${window.location.origin}${AUTH_PATHS.callback}`}
+          emailRedirectTo={
+            deployment
+              ? getAuthCallbackUrl(deployment)
+              : `${window.location.origin}${AUTH_PATHS.callback}`
+          }
           captcha={captcha}
         />
       )}
