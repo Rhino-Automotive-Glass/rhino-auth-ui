@@ -17,7 +17,8 @@
       "@/app/lib/supabase/*": ["./stubs/supabase/*"],
       "@/*": ["../../skills/rhino-auth-ui/assets/*"],
       "@rhino-automotive-glass/auth-ui": ["../../dist/index.d.ts"],
-      "@rhino-automotive-glass/auth-ui/server": ["../../dist/server.d.ts"]
+      "@rhino-automotive-glass/auth-ui/server": ["../../dist/server.d.ts"],
+      "@rhino-automotive-glass/auth-ui/deployment": ["../../dist/deployment.d.ts"]
     }
   },
   "include": ["./stubs/**/*", "../../skills/rhino-auth-ui/assets/**/*"]

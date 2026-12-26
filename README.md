@@ -80,6 +80,7 @@ Package responsibilities:
 - The `/auth/callback` route handler: verifies email links, routes recovery and invite links to the set-password page, and sends failures to `/login?error=<code>`.
 - The proxy's session refresh and page-redirect decision.
 - The session cookie's scope: shared by every app under `app.rhinoautoglass.mx`, host-only elsewhere (see Shared session).
+- Since 0.10.0, optional per-installation settings (`AuthDeployment`) that fix the session cookie's name and scope, the email links and the hosts each app answers on (see Deployments).
 
 Consuming app responsibilities:
 
@@ -163,6 +164,47 @@ On every other host it returns `{}` and the cookie stays host-only, exactly as b
 The proxy applies the options itself. The app's browser and server clients must pass them too (see Supabase clients). One client without them writes a host-only cookie on a zone host, which sits beside the shared one under the same name and confuses sign-in and sign-out. For the same reason, every app ships 0.8.0 with its clients updated before its zone domain goes live, so the first cookie written on the new host is already the shared one.
 
 All apps share one Supabase project and the default cookie name (`sb-<project-ref>-auth-token`), so they read the same session. Never set a custom `cookieOptions.name` or `storageKey` in one app.
+
+## Deployments
+
+0.10.0 adds an optional `AuthDeployment`: the settings of one installation (a customer's Access, and Stock when it has one). Without it, every function behaves exactly as in 0.9.x, which is what the Rhino apps keep using. With it:
+
+- The session cookie gets a name of the installation's own, and a scope chosen in the settings rather than from the request host.
+- Email links (signup, recovery, resend, invites) go to the configured site, never to the page's or request's origin.
+- The proxy and the callback answer `400` to any host other than the configured site, before reading cookies or exchanging a code.
+- Post-login destinations stay on the site; another app of the same installation only with `allowAppRedirect`.
+
+```ts
+// lib/auth/deployment.ts: one module, imported by the proxy, route handlers and client components.
+import { authDeploymentFromEnv } from '@rhino-automotive-glass/auth-ui/deployment'
+
+// Literal process.env references: Next.js inlines NEXT_PUBLIC_ values at build time.
+export const deployment = authDeploymentFromEnv({
+  NEXT_PUBLIC_CUSTOMER_ID: process.env.NEXT_PUBLIC_CUSTOMER_ID,
+  NEXT_PUBLIC_SITE_URL: process.env.NEXT_PUBLIC_SITE_URL,
+  NEXT_PUBLIC_ACCESS_URL: process.env.NEXT_PUBLIC_ACCESS_URL,
+  NEXT_PUBLIC_STOCK_URL: process.env.NEXT_PUBLIC_STOCK_URL,
+  NEXT_PUBLIC_AUTH_COOKIE_MODE: process.env.NEXT_PUBLIC_AUTH_COOKIE_MODE,
+  NEXT_PUBLIC_AUTH_COOKIE_DOMAIN: process.env.NEXT_PUBLIC_AUTH_COOKIE_DOMAIN,
+  NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
+})
+```
+
+Then pass `deployment` everywhere the package takes it: `getAuthCookieOptions(host, deployment)` in both Supabase clients, `createAuthProxy({ …, deployment })` or `updateAuthSession(request, { …, deployment })` with `getAuthRedirect`, `createAuthCallbackHandler({ createClient, deployment })`, and the `deployment` prop of the forms and screens. Server code that sends its own auth emails uses `getAuthCallbackUrl(deployment)` (or `getAuthCallbackUrl(deployment, { origin })` for another app of the installation).
+
+| Setting | Variable | Rule |
+| --- | --- | --- |
+| `customerId` | `NEXT_PUBLIC_CUSTOMER_ID` | Lowercase slug, 3–40 characters |
+| `siteOrigin` | `NEXT_PUBLIC_SITE_URL` | This app's origin; must equal the Access or Stock URL |
+| `appOrigins` | `NEXT_PUBLIC_ACCESS_URL`, `NEXT_PUBLIC_STOCK_URL` (only with Stock) | Exact origins: https, no path, query, fragment or credentials. `http://localhost` and `http://*.localhost` only for local tests |
+| `cookieMode` | `NEXT_PUBLIC_AUTH_COOKIE_MODE` | `host-only` (the default) or `shared` |
+| `cookieDomain` | `NEXT_PUBLIC_AUTH_COOKIE_DOMAIN` | Only with `shared`: a dedicated subdomain containing every app origin; never a hosting suffix such as `vercel.app`, an apex domain or the Rhino domain |
+
+Missing or invalid settings throw `AuthDeploymentError` naming the variable, never its value; there is no fallback. `NEXT_PUBLIC_AUTH_COOKIE_MODE=rhino-legacy` with `NEXT_PUBLIC_CUSTOMER_ID=rhino` returns `undefined`, the explicit choice of 0.9.x behavior.
+
+Session cookie: `sb-<customerId>-<site hash>-auth-token` in host-only mode, so each app of each installation has its own even when several run on `localhost` ports, which share cookies; `sb-<customerId>-auth-token` with the configured domain in shared mode. The set-password cookie is per app and always host-only. Changing the mode changes the name: users sign in once more, and old cookies are left to expire, never deleted.
+
+The full contract, with examples and the configuration of each installation shape, is in `docs/phase-2-auth-contract.md` in this repository.
 
 ## Pages
 
@@ -328,9 +370,11 @@ It handles:
 | `?error=…` from Supabase, a rejected token or code, an unknown type | `/login?error=link_invalid` |
 | No token or code | `/login?error=link_incomplete` |
 
-`next` goes through the URL parser and must stay on the same origin, so `//host`, `/\host`, `/%09/host` and `javascript:` fall back to `/`. Failures are logged with `console.error` without the token; pass `onError` to log elsewhere. `loginPath` and `resetPasswordPath` change the two destinations.
+`next` goes through the URL parser and must stay on the same origin, so `//host`, `/\host`, `/%09/host` and `javascript:` fall back to `/`. Since 0.10.0 the path is parsed again after normalization, so dot segments such as `/.//host` and `/%2e//host`, which became `//host` and left the origin in 0.9.x, fall back to `/` too. Failures are logged with `console.error` without the token; pass `onError` to log elsewhere. `loginPath` and `resetPasswordPath` change the two destinations.
 
-Server code that sends auth emails itself, such as admin invites with `auth.admin.inviteUserByEmail`, passes ``redirectTo: `${origin}/auth/callback` `` too, so invited users land on the set-password page of the app that invited them.
+Server code that sends auth emails itself, such as admin invites with `auth.admin.inviteUserByEmail`, passes ``redirectTo: `${origin}/auth/callback` `` too, so invited users land on the set-password page of the app that invited them. With a deployment, use `getAuthCallbackUrl(deployment)` instead of the request's origin.
+
+With `deployment`, the handler also answers `400` (`onError` reason `wrong_host`) to a request for any host other than the site, refuses links that repeat `token_hash`, `type`, `code` or `next` (`link_invalid`, reason `ambiguous_link`), builds every destination on the site origin, and sends `Cache-Control: private, no-store`.
 
 ## Proxy
 
@@ -391,7 +435,9 @@ export async function proxy(request: NextRequest) {
 
 `/reset-password` sets a password without asking for the current one, so a signed-in user may open it only while the `rhino-auth-set-password` cookie names them. `createAuthCallbackHandler` sets that cookie (httpOnly, 30 minutes) after a recovery or invite link, for the user the link signed in. An app that uses `getAuthRedirect` or `createAuthProxy` therefore needs the package callback too; with a hand-written one, recovery and invite links bounce to `/`.
 
-Options: `isProtected`, `guestOnlyPaths`, `loginPath`, `homePath`. `getAuthRedirectPath(pathname, signedIn, options, canSetPassword)` is the same decision as a pure function; `canSetPassword` is what `getAuthRedirect` reads from the cookie.
+With `deployment`, `updateAuthSession` checks both the request URL and the `Host` header against the site before reading any cookie. Another host gets a `400` response, `session.rejected` is `true` and `session.claims` is `null`; `getAuthRedirect` returns that response. Cookies are read and written under the deployment's name and scope, the set-password cookie is the app's own, and a stale set-password cookie is deleted after sign-out or when another user signs in.
+
+Options: `isProtected`, `guestOnlyPaths`, `loginPath`, `homePath`, `deployment`. `getAuthRedirectPath(pathname, signedIn, options, canSetPassword)` is the same decision as a pure function; `canSetPassword` is what `getAuthRedirect` reads from the cookie.
 
 Import server helpers and constants from `/server` in route handlers and proxies. The main entry is a client module: a server component importing a value from it gets a client reference, not the value.
 
@@ -521,6 +567,14 @@ import {
   // For the browser client:
   AUTH_COOKIE_DOMAIN,
   getAuthCookieOptions,
+  // Deployments (0.10.0):
+  AuthDeploymentError,
+  RHINO_LEGACY_COOKIE_MODE,
+  authDeploymentFromEnv,
+  createAuthDeployment,
+  getAuthCallbackUrl,
+  isDeploymentHost,
+  resolveAuthRedirect,
 } from '@rhino-automotive-glass/auth-ui'
 
 import type {
@@ -535,6 +589,12 @@ import type {
   ResetPasswordScreenProps,
   SignupScreenProps,
   CaptchaConfig,
+  LoginFormProps,
+  AuthCookieMode,
+  AuthCookieOptions,
+  AuthDeployment,
+  AuthDeploymentEnv,
+  ResolveAuthRedirectOptions,
 } from '@rhino-automotive-glass/auth-ui'
 
 import {
@@ -553,7 +613,31 @@ import {
   // For the server client:
   AUTH_COOKIE_DOMAIN,
   getAuthCookieOptions,
+  // Deployments (0.10.0), same names as the main entry:
+  AuthDeploymentError,
+  RHINO_LEGACY_COOKIE_MODE,
+  authDeploymentFromEnv,
+  createAuthDeployment,
+  getAuthCallbackUrl,
+  isDeploymentHost,
+  resolveAuthRedirect,
 } from '@rhino-automotive-glass/auth-ui/server'
+
+// Neutral entry (0.10.0): no React, no Next.js, no 'use client'. For a module
+// shared by server and client code, and for next.config.ts.
+import {
+  authDeploymentFromEnv,
+  createAuthDeployment,
+  getAuthCallbackUrl,
+  getAuthCookieOptions,
+  isDeploymentHost,
+  resolveAuthRedirect,
+  safeRedirectPath,
+  AuthDeploymentError,
+  RHINO_LEGACY_COOKIE_MODE,
+  AUTH_COOKIE_DOMAIN,
+  AUTH_PATHS,
+} from '@rhino-automotive-glass/auth-ui/deployment'
 ```
 
 Common form props:
@@ -565,12 +649,14 @@ Common form props:
 | `onSuccess` | `() => void` | Called after successful Supabase operation |
 | `className` | `string` | Extra wrapper classes |
 | `captcha` | `CaptchaConfig` | `{ token, widget?, onUsed? }`; login, signup, forgot-password and change-password forms |
+| `deployment` | `AuthDeployment` | Since 0.10.0; login, signup and forgot-password forms and screens. Email links use the configured site; an explicit `redirectTo` outside the installation shows an error and sends nothing |
 
 Form-specific behavior:
 
 | Component | Prop/default | Behavior |
 | --- | --- | --- |
 | `LoginForm` | `redirectTo="/"` | Same-origin destination after login when `onSuccess` is absent |
+| `LoginForm` | `allowAppRedirect` optional, with `deployment` | Also follows an absolute `redirectTo` on another app origin of the installation |
 | `SignupForm` | `minLength={MIN_PASSWORD_LENGTH}` (6) | Client password floor; email callback defaults to `${origin}/auth/callback` |
 | `ForgotPasswordForm` | `resetPath` optional, deprecated | Adds `?next=` for `{{ .ConfirmationURL }}` templates only; breaks token-hash templates |
 | `ForgotPasswordForm` | `redirectTo` optional | Overrides complete recovery email callback URL |
@@ -673,7 +759,7 @@ npm run check:skill
 npm pack --dry-run
 ```
 
-`check:dist` loads both entries through the `exports` map with `import` and `require`, checks that the client entry opens with `'use client'` and that the server entry does not (and imports no React), and checks the stylesheet and the type declarations.
+`check:dist` loads the three entries through the `exports` map with `import` and `require`, checks that the client entry opens with `'use client'` and that the server entry does not (and imports no React), checks that the `/deployment` entry and every chunk it loads import no React, Next.js or Supabase and carry no `'use client'`, and checks the stylesheet and the type declarations.
 
 Pull requests run these checks. Pushes to `main` run them again, then publish only when `package.json` has a version that is not in GitHub Packages yet. Bump the version to release, then follow the rest of [Changing the package](#changing-the-package).
 

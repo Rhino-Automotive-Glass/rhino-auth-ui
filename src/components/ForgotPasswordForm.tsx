@@ -8,6 +8,7 @@ import type { AuthFormProps } from '../types'
 import { FormError, FormNotice, SubmitButton, TextField } from './ui'
 import { authErrorMessage } from '../lib/auth-errors'
 import { STRINGS } from '../lib/strings'
+import { resolveEmailRedirect } from '../lib/deployment'
 
 export interface ForgotPasswordFormProps extends AuthFormProps {
   /**
@@ -31,6 +32,7 @@ export function ForgotPasswordForm({
   className = '',
   resetPath,
   captcha,
+  deployment,
 }: ForgotPasswordFormProps) {
   const [email, setEmail] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -46,13 +48,21 @@ export function ForgotPasswordForm({
       return
     }
 
-    setLoading(true)
-
     // Always send the callback URL explicitly, so the reset link returns to
-    // the deployment that asked for it.
-    const callbackUrl = new URL(AUTH_PATHS.callback, window.location.origin)
-    if (resetPath) callbackUrl.searchParams.set('next', resetPath)
-    const emailRedirectTo = redirectTo ?? callbackUrl.toString()
+    // the deployment that asked for it: with a deployment, its configured
+    // site origin, never the page's.
+    let emailRedirectTo: string
+    try {
+      emailRedirectTo = deployment
+        ? resolveEmailRedirect(redirectTo, deployment, resetPath)
+        : legacyCallbackUrl(redirectTo, resetPath)
+    } catch {
+      // A redirectTo or resetPath outside the installation: send nothing.
+      setError(UNEXPECTED_ERROR_MESSAGE)
+      return
+    }
+
+    setLoading(true)
 
     try {
       const { error: authError } = await supabase.auth.resetPasswordForEmail(
@@ -75,6 +85,12 @@ export function ForgotPasswordForm({
     }
 
     onSuccess?.()
+  }
+
+  function legacyCallbackUrl(explicit: string | undefined, next: string | undefined) {
+    const callbackUrl = new URL(AUTH_PATHS.callback, window.location.origin)
+    if (next) callbackUrl.searchParams.set('next', next)
+    return explicit ?? callbackUrl.toString()
   }
 
   if (success) {

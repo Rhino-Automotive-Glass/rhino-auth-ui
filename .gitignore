@@ -2,3 +2,6 @@ node_modules/
 dist/
 *.tsbuildinfo
 .DS_Store
+
+# Local, unpublished package builds (npm pack) for consumer testing.
+.local/

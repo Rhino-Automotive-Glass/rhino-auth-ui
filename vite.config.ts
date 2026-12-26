@@ -17,6 +17,7 @@ export default defineConfig({
       entry: {
         index: resolve(__dirname, 'src/index.ts'),
         server: resolve(__dirname, 'src/server/index.ts'),
+        deployment: resolve(__dirname, 'src/deployment.ts'),
       },
       formats: ['es', 'cjs'],
       // "type": "module" makes Node read every .js file as ESM, so the

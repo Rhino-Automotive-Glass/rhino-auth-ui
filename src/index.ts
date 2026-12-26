@@ -19,6 +19,7 @@ export { ResetPasswordScreen } from './components/ResetPasswordScreen'
 export type { ResetPasswordScreenProps } from './components/ResetPasswordScreen'
 export { SignupScreen } from './components/SignupScreen'
 export type { SignupScreenProps } from './components/SignupScreen'
+export type { LoginFormProps } from './components/LoginForm'
 export type { AuthFormProps, CaptchaConfig } from './types'
 
 // Plain values for client pages. Server code (route handlers, proxy) imports
@@ -29,3 +30,21 @@ export { AUTH_PATHS, MIN_PASSWORD_LENGTH } from './lib/auth-routes'
 export { AUTH_COOKIE_DOMAIN, getAuthCookieOptions } from './lib/cookie-domain'
 export { AUTH_CALLBACK_ERRORS, authCallbackErrorMessage } from './lib/callback-errors'
 export type { AuthCallbackErrorCode } from './lib/callback-errors'
+// Installation settings (also in /server and /deployment). Server code
+// imports them from '/server' or '/deployment', never from here.
+export {
+  AuthDeploymentError,
+  RHINO_LEGACY_COOKIE_MODE,
+  authDeploymentFromEnv,
+  createAuthDeployment,
+  getAuthCallbackUrl,
+  isDeploymentHost,
+  resolveAuthRedirect,
+} from './lib/deployment'
+export type {
+  AuthCookieMode,
+  AuthCookieOptions,
+  AuthDeployment,
+  AuthDeploymentEnv,
+  ResolveAuthRedirectOptions,
+} from './lib/deployment'

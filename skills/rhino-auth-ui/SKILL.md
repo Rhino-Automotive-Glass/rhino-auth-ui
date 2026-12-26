@@ -1,6 +1,6 @@
 ---
 name: rhino-auth-ui
-description: Use when adding login, signup, forgot-password, reset-password or change-password pages to a Rhino Automotive Glass Next.js app, migrating an app's own auth forms or its hand-copied /auth/callback route, proxy/middleware session code or callback error messages to @rhino-automotive-glass/auth-ui and its /server entry, upgrading an app to a new auth-ui version, adding CAPTCHA to Rhino auth forms, auditing an app's auth-ui integration, or debugging Rhino auth problems such as email links landing in the wrong app, password-reset or invite links failing or showing "no longer valid", users stuck on "Email not confirmed", /auth/callback errors, unstyled auth forms, or npm install 401/404 from npm.pkg.github.com.
+description: Use when adding login, signup, forgot-password, reset-password or change-password pages to a Rhino Automotive Glass Next.js app, migrating an app's own auth forms or its hand-copied /auth/callback route, proxy/middleware session code or callback error messages to @rhino-automotive-glass/auth-ui and its /server entry, upgrading an app to a new auth-ui version, adding CAPTCHA to Rhino auth forms, auditing an app's auth-ui integration, setting up a per-customer installation with AuthDeployment (NEXT_PUBLIC_CUSTOMER_ID, NEXT_PUBLIC_AUTH_COOKIE_MODE), or debugging Rhino auth problems such as email links landing in the wrong app, password-reset or invite links failing or showing "no longer valid", users stuck on "Email not confirmed", /auth/callback errors, unstyled auth forms, a 400 "Esta dirección no corresponde a esta aplicación.", AuthDeploymentError at build, or npm install 401/404 from npm.pkg.github.com.
 ---
 
 # Rhino auth-ui integration
@@ -20,6 +20,32 @@ accepts what those shared templates produce.
 **Done means:** a signup email, a recovery email and a failed link all end on
 the right page of the app that sent them, on localhost and on a Vercel preview.
 A successful build alone does not mean the flows work.
+
+## Rhino apps and per-customer installations
+
+The Standard below is for the Rhino apps: one shared Supabase project, the
+shared session under `app.rhinoautoglass.mx`, and no `deployment` anywhere.
+
+Since 0.10.0 the package also serves per-customer installations: Access, and
+Stock where the customer has it, with their own Supabase project. Each of
+those apps builds one `AuthDeployment` from its `NEXT_PUBLIC_*` settings and
+passes it everywhere. For them, `~/dev/rhino-auth-ui/docs/phase-2-auth-contract.md`
+replaces the Session cookie, Email callback, Invites and `redirectTo` rows of
+the Standard. The rest of this skill still applies.
+
+- **Which one an app is** follows from its settings, never from the request's
+  host, headers, query string or branding. `NEXT_PUBLIC_CUSTOMER_ID` set, with
+  `NEXT_PUBLIC_AUTH_COOKIE_MODE` other than `rhino-legacy`, means deployment
+  mode.
+- **A Rhino app** passes no `deployment`. Setting
+  `NEXT_PUBLIC_CUSTOMER_ID=rhino` and `NEXT_PUBLIC_AUTH_COOKIE_MODE=rhino-legacy`
+  does the same thing explicitly. Moving a Rhino app to deployment mode
+  renames its cookies, so every user signs in once more. That is the user's
+  decision, never part of an upgrade.
+- **New customers** default to host-only cookies (`NEXT_PUBLIC_AUTH_COOKIE_MODE`
+  unset). `shared` needs a dedicated domain of that customer in
+  `NEXT_PUBLIC_AUTH_COOKIE_DOMAIN`, never a hosting suffix such as
+  `vercel.app`, the public website or a domain another customer uses.
 
 ## Before anything else: pre-check
 
@@ -52,7 +78,7 @@ also reports uncommitted edits under `skills/`.
 
 | Decision | Standard |
 | --- | --- |
-| Package | `@rhino-automotive-glass/auth-ui` 0.9.2 or newer, same version in every app (`npm view @rhino-automotive-glass/auth-ui version`). Needs `@supabase/supabase-js` 2.93+ and `@supabase/ssr` 0.8+ |
+| Package | `@rhino-automotive-glass/auth-ui` 0.10.0 or newer, same version in every app (`npm view @rhino-automotive-glass/auth-ui version`). 0.10.0 fixes an open redirect in 0.9.x: `safeRedirectPath` let dot segments (`/.//host`) through, so the callback's `next` and `LoginForm`'s `redirectTo` could leave the app. Raise apps on 0.9.x; no code change is needed. Needs `@supabase/supabase-js` 2.93+ and `@supabase/ssr` 0.8+ |
 | Pages | `/login`, `/forgot-password`, `/reset-password` and `/signup`. Each page renders the package's screen (`LoginScreen`, `ForgotPasswordScreen`, `ResetPasswordScreen`, `SignupScreen`) and nothing else. `/signup` calls `notFound()` while `SIGNUP_ENABLED` is false: every Rhino app is invite-only since 2026-12-10 |
 | Layout | `app/(auth)/layout.tsx` renders `AuthLayout` once, with the app's title and Spanish subtitle from App names below |
 | Language | Spanish (informal "tú"), all of it from the package: screens, forms, notices, callback messages, and Supabase errors, translated by `error.code` (unknown codes get a generic Spanish message, never Supabase's English). Apps write no login text. `AuthLayout` and `ChangePasswordForm` set `lang="es"`, so apps whose `<html lang>` is `en` still read correctly (decided 2026-12-11) |
@@ -241,6 +267,9 @@ flows are done, repeat at least the recovery flow on a preview deployment.
 | `/login?error=anything-else` | Generic fixed message; the raw value is never displayed |
 | Signup (if enabled) → email link | Lands on `/`. The app's authorization handles a user with no role |
 
+In a per-customer installation, also run the request and browser checks in
+the contract's "Local testing of Access and Stock".
+
 Report what passed and what was not run. Email flows that you could not run
 yourself go on the report as user actions, never as passed.
 
@@ -263,6 +292,10 @@ yourself go on the report as user actions, never as passed.
 | Editing a shared email template for one app | Breaks auth emails in every other app | Read-only; report mismatches |
 | A Supabase client without `cookieOptions: getAuthCookieOptions(...)` | On `*.app.rhinoautoglass.mx` it writes a host-only cookie beside the shared one, with the same name: sign-in and sign-out stop agreeing between apps | Pass it in every browser and cookie-based server client, before the app's zone domain goes live |
 | Setting `domain` by hand, or on every host | The browser rejects the cookie on `*.vercel.app`, previews and localhost, and sign-in fails there | `getAuthCookieOptions`, which sets it only on zone hosts |
+| A `deployment` passed to some of the clients, the proxy, the callback and the forms, but not all | They use different cookie names: sign-in loops back to `/login`, or the callback's session is invisible to the proxy | One `lib/auth/deployment.ts`, imported by both Supabase clients, the proxy, the callback, the forms and server code that sends invites (`getAuthCallbackUrl`) |
+| Reading the settings with `process.env[name]` or by passing `process.env` in client code | Next.js inlines `NEXT_PUBLIC_*` values only for literal `process.env.NEXT_PUBLIC_X` references, so the browser bundle gets nothing and throws `AuthDeploymentError` | Name each variable literally, as in the contract's `lib/auth/deployment.ts`; validate in `next.config.ts` so a bad build fails |
+| Opening a per-customer app on `127.0.0.1`, another port or an alias | `400` "Esta dirección no corresponde a esta aplicación." from the proxy and callback | The exact `NEXT_PUBLIC_SITE_URL` origin (`http://localhost:<port>` locally); an alias needs a platform redirect |
+| One build promoted to another host or customer | `NEXT_PUBLIC_*` values are inlined at build time, so the app answers `400` on the new host | One build per environment, with that environment's settings |
 
 ## Package changes
 
@@ -270,7 +303,10 @@ When an app needs behaviour that the package lacks, such as a new prop or label
 translation, change the package, not the app. The repo is
 `~/dev/rhino-auth-ui`. Client components and their tests are in
 `src/components/`; the server entry (callback handler, proxy helpers) is in
-`src/server/`; values shared by both are in `src/lib/`. Pull requests run
+`src/server/`; values shared by both are in `src/lib/`. The `/deployment` entry
+(`src/deployment.ts`, over `src/lib/deployment.ts`) has no React or Next.js,
+so the proxy, route handlers, client components and `next.config.ts` can all
+import it; `check:dist` fails if that changes. Pull requests run
 typecheck, tests (React 18 and 19), build, `check:dist` and `check:skill`. A
 push to `main` runs them again and publishes to GitHub Packages only when the
 version is new, so bump the version in the PR, then raise every app to the

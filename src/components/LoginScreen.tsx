@@ -4,6 +4,7 @@ import Link from 'next/link'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { STRINGS } from '../lib/strings'
 import type { CaptchaConfig } from '../types'
+import type { AuthDeployment } from '../lib/deployment'
 import { AuthCallbackError } from './AuthCallbackError'
 import { LoginForm } from './LoginForm'
 import { ScreenHeading, screenLinkClass } from './screen-parts'
@@ -15,6 +16,10 @@ export interface LoginScreenProps {
   /** Show the signup link instead of the invitation notice. Default false. */
   signupEnabled?: boolean
   captcha?: CaptchaConfig
+  /** This app's installation; see AuthFormProps.deployment. */
+  deployment?: AuthDeployment
+  /** See LoginFormProps.allowAppRedirect. Default false. */
+  allowAppRedirect?: boolean
 }
 
 /**
@@ -26,6 +31,8 @@ export function LoginScreen({
   redirectTo = '/',
   signupEnabled = false,
   captcha,
+  deployment,
+  allowAppRedirect = false,
 }: LoginScreenProps) {
   return (
     <div className="space-y-6">
@@ -39,6 +46,8 @@ export function LoginScreen({
         supabase={supabase}
         redirectTo={redirectTo}
         captcha={captcha}
+        deployment={deployment}
+        allowAppRedirect={allowAppRedirect}
         className="max-w-none"
       />
 
