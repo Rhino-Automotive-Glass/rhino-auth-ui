@@ -30,8 +30,9 @@ Since 0.10.0 the package also serves per-customer installations: Access, and
 Stock where the customer has it, with their own Supabase project. Each of
 those apps builds one `AuthDeployment` from its `NEXT_PUBLIC_*` settings and
 passes it everywhere. For them, `~/dev/rhino-auth-ui/docs/phase-2-auth-contract.md`
-replaces the Session cookie, Email callback, Invites and `redirectTo` rows of
-the Standard. The rest of this skill still applies.
+replaces the Session cookie, Email callback, Proxy, Invites and `redirectTo`
+rows of the Standard, and the order of an app's own proxy logic in step 4. The
+rest of this skill still applies.
 
 - **Which one an app is** follows from its settings, never from the request's
   host, headers, query string or branding. `NEXT_PUBLIC_CUSTOMER_ID` set, with
@@ -46,6 +47,10 @@ the Standard. The rest of this skill still applies.
   unset). `shared` needs a dedicated domain of that customer in
   `NEXT_PUBLIC_AUTH_COOKIE_DOMAIN`, never a hosting suffix such as
   `vercel.app`, the public website or a domain another customer uses.
+- **The assets are the Rhino form.** In deployment mode, add `deployment` to
+  the callback, the proxy and the login, signup and forgot-password screens,
+  and give the browser client `window.location.host` (with the port), not
+  `hostname`. The contract's Code section has each file.
 
 ## Before anything else: pre-check
 
@@ -228,6 +233,7 @@ Then:
 
 - **The app's proxy only does auth** (it creates a Supabase client, calls `getUser`/`getClaims` and redirects): replace it with `assets/proxy.ts` (`createAuthProxy`). Keep the app's export style (`proxy` on Next 16, `middleware` in `middleware.ts` before that) and its public key variable name.
 - **The proxy has its own logic** (CORS, `OPTIONS`, Bearer-token auth, `/api/*` handling, roles): keep that logic and its order. Replace only its Supabase client setup and `getUser` call with `updateAuthSession(request, { supabaseUrl, supabaseKey })`, and its page-redirect block with `getAuthRedirect(request, session, options)`. Return `session.response` when nothing redirects. `session.claims?.sub` is the user ID for role checks.
+  - **In deployment mode the order changes:** pass `deployment` and call `updateAuthSession` first, because it is also the host check. Then `if (session.rejected) return session.response`, before CORS, `/api/*` or token handling. Logic that must stay ahead of it needs its own `isDeploymentHost(request.headers.get('host'), deployment)` guard.
 - **The app protects only some paths**, such as only `/admin`: pass `isProtected: (path) => path.startsWith('/admin')`.
 - The matcher stays in the app (Next.js reads `config` statically) and must exclude static images. Otherwise a redirecting proxy blocks the `AuthLayout` background on the login page.
 - Delete app helpers the package now covers, such as a hand-written `updateSession` or stale refresh-token cookie clearing (`refresh_token_not_found`).
@@ -294,6 +300,7 @@ yourself go on the report as user actions, never as passed.
 | Setting `domain` by hand, or on every host | The browser rejects the cookie on `*.vercel.app`, previews and localhost, and sign-in fails there | `getAuthCookieOptions`, which sets it only on zone hosts |
 | A `deployment` passed to some of the clients, the proxy, the callback and the forms, but not all | They use different cookie names: sign-in loops back to `/login`, or the callback's session is invisible to the proxy | One `lib/auth/deployment.ts`, imported by both Supabase clients, the proxy, the callback, the forms and server code that sends invites (`getAuthCallbackUrl`) |
 | Reading the settings with `process.env[name]` or by passing `process.env` in client code | Next.js inlines `NEXT_PUBLIC_*` values only for literal `process.env.NEXT_PUBLIC_X` references, so the browser bundle gets nothing and throws `AuthDeploymentError` | Name each variable literally, as in the contract's `lib/auth/deployment.ts`; validate in `next.config.ts` so a bad build fails |
+| CORS, `/api/*` or token handling ahead of `updateAuthSession` in a per-customer app's proxy, or ignoring `session.rejected` | That logic answers on any host, so the host check is bypassed | `updateAuthSession` first, then return `session.response` when `session.rejected` |
 | Opening a per-customer app on `127.0.0.1`, another port or an alias | `400` "Esta dirección no corresponde a esta aplicación." from the proxy and callback | The exact `NEXT_PUBLIC_SITE_URL` origin (`http://localhost:<port>` locally); an alias needs a platform redirect |
 | One build promoted to another host or customer | `NEXT_PUBLIC_*` values are inlined at build time, so the app answers `400` on the new host | One build per environment, with that environment's settings |
 
