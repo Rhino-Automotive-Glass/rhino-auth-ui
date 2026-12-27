@@ -43,6 +43,16 @@ rest of this skill still applies.
   does the same thing explicitly. Moving a Rhino app to deployment mode
   renames its cookies, so every user signs in once more. That is the user's
   decision, never part of an upgrade.
+- **Rhino Access passes `deployment` everywhere, and that is correct.** One
+  source serves Rhino and customers, so it reads `deployment` from
+  `app/lib/installation.ts` (`getInstallation()`), which is `undefined` for
+  Rhino. Do not remove it when auditing Access against the Standard, and do
+  not add a separate `lib/auth/deployment.ts` there.
+- **Settings before code.** An app that validates its installation in
+  `next.config.ts` stops building without the two Rhino variables above. Set
+  them in its Vercel project (Production, Preview and Development) and in
+  `.env.local` before merging the change that needs them. Changing Vercel is
+  the user's decision: ask first.
 - **New customers** default to host-only cookies (`NEXT_PUBLIC_AUTH_COOKIE_MODE`
   unset). `shared` needs a dedicated domain of that customer in
   `NEXT_PUBLIC_AUTH_COOKIE_DOMAIN`, never a hosting suffix such as
