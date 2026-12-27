@@ -52,7 +52,11 @@ export interface AuthDeploymentEnv {
   NEXT_PUBLIC_STOCK_URL?: string
   NEXT_PUBLIC_AUTH_COOKIE_MODE?: string
   NEXT_PUBLIC_AUTH_COOKIE_DOMAIN?: string
-  /** Optional: checked against the deployment when given. */
+  /**
+   * Optional. When given, in every mode: the project's origin, with no path,
+   * query or fragment, https unless it is a loopback project. Loopback apps
+   * need a loopback project, and hosted apps a hosted one.
+   */
   NEXT_PUBLIC_SUPABASE_URL?: string
 }
 
@@ -149,7 +153,7 @@ export interface ResolvedAuthDeployment {
  * cookies for each.
  */
 function isLoopbackAppHostname(hostname: string): boolean {
-  return hostname === 'localhost' || hostname.endsWith('.localhost')
+  return hostname === 'localhost' || (hostname.endsWith('.localhost') && isValidDnsName(hostname))
 }
 
 /** Any loopback host, for the Supabase URL (the CLI serves 127.0.0.1). */
@@ -166,12 +170,14 @@ function within(hostname: string, domain: string): boolean {
 }
 
 /**
- * The canonical origin of `value`, or an error. Accepts only an origin
- * already written canonically (lowercase allowed to differ in case, one
- * optional trailing slash): no credentials, path, query, fragment, default
- * port, dot segments, whitespace or non-ASCII (use punycode).
+ * The URL of an origin already written canonically (letter case may differ,
+ * one trailing slash is optional), or an error: no credentials, path, query,
+ * fragment, default port, dot segments, whitespace or non-ASCII (use
+ * punycode), and nothing the URL parser would silently rewrite. Shared by app
+ * origins and the Supabase project URL, whose host rules differ. Messages
+ * never repeat the value.
  */
-function parseOrigin(value: unknown, field: string): { origin: string; url: URL; loopback: boolean } {
+function parseCanonicalOrigin(value: unknown, field: string): URL {
   if (typeof value !== 'string' || value === '') {
     throw new AuthDeploymentError(field, 'is required')
   }
@@ -197,25 +203,34 @@ function parseOrigin(value: unknown, field: string): { origin: string; url: URL;
   }
   if (value.toLowerCase().replace(/\/$/, '') !== url.origin) {
     // Default ports, dot segments and other forms the parser rewrites.
-    throw new AuthDeploymentError(field, `must be written canonically (${url.origin})`)
+    throw new AuthDeploymentError(field, 'must be written canonically: scheme, hostname and any non-default port, as the browser shows them')
   }
 
-  const hostname = url.hostname
-  const loopback = isLoopbackAppHostname(hostname)
-  if (hostname.endsWith('.')) {
+  if (url.hostname.endsWith('.')) {
     throw new AuthDeploymentError(field, 'must not end the hostname with a dot')
   }
+  return url
+}
+
+/** A public host: a fully qualified DNS name, not an IP address. */
+function assertPublicHostname(hostname: string, field: string): void {
+  if (IPV4.test(hostname) || hostname.startsWith('[')) {
+    throw new AuthDeploymentError(field, 'must use a hostname, not an IP address')
+  }
+  if (!hostname.includes('.') || !isValidDnsName(hostname)) {
+    throw new AuthDeploymentError(field, 'must use a fully qualified hostname')
+  }
+}
+
+/** The origin of one of the installation's apps, or an error. */
+function parseOrigin(value: unknown, field: string): { origin: string; url: URL; loopback: boolean } {
+  const url = parseCanonicalOrigin(value, field)
+  const hostname = url.hostname
+  const loopback = isLoopbackAppHostname(hostname)
   if (isLoopbackHostname(hostname) && !loopback) {
     throw new AuthDeploymentError(field, 'must use localhost, not a loopback IP address')
   }
-  if (!loopback) {
-    if (IPV4.test(hostname) || hostname.startsWith('[')) {
-      throw new AuthDeploymentError(field, 'must use a hostname, not an IP address')
-    }
-    if (!hostname.includes('.') || !isValidDnsName(hostname)) {
-      throw new AuthDeploymentError(field, 'must use a fully qualified hostname')
-    }
-  }
+  if (!loopback) assertPublicHostname(hostname, field)
   if (url.protocol === 'http:' && !loopback) {
     throw new AuthDeploymentError(field, 'must use https (http only for loopback test origins)')
   }
@@ -401,6 +416,7 @@ export const RHINO_LEGACY_COOKIE_MODE = 'rhino-legacy'
  * | `NEXT_PUBLIC_STOCK_URL` | Stock's origin, only when Stock is enabled |
  * | `NEXT_PUBLIC_AUTH_COOKIE_MODE` | `host-only` (default), `shared`, or `rhino-legacy` |
  * | `NEXT_PUBLIC_AUTH_COOKIE_DOMAIN` | cookieDomain, with `shared` only |
+ * | `NEXT_PUBLIC_SUPABASE_URL` | optional; checked, not returned |
  *
  * Pass the variables with literal names, so Next.js inlines them into client
  * bundles (`process.env[name]` and `process.env` itself are not inlined):
@@ -416,9 +432,10 @@ export const RHINO_LEGACY_COOKIE_MODE = 'rhino-legacy'
  * Returns `undefined` only for the explicit Rhino compatibility mode
  * (`NEXT_PUBLIC_AUTH_COOKIE_MODE=rhino-legacy` with
  * `NEXT_PUBLIC_CUSTOMER_ID=rhino`): the package's legacy behavior, exactly
- * as in 0.9.x. Missing or invalid settings throw AuthDeploymentError; there
- * is no fallback to Rhino, VERCEL_URL or request headers. Empty strings count
- * as unset. Messages name the variable, never its value.
+ * as in 0.9.x. URLs given in that mode are still validated. Missing or
+ * invalid settings throw AuthDeploymentError; there is no fallback to Rhino,
+ * VERCEL_URL or request headers. Empty strings count as unset. Messages name
+ * the variable, never its value.
  */
 export function authDeploymentFromEnv(env: AuthDeploymentEnv): AuthDeployment | undefined {
   if (!env || typeof env !== 'object') {
@@ -443,9 +460,23 @@ export function authDeploymentFromEnv(env: AuthDeploymentEnv): AuthDeployment | 
       throw new AuthDeploymentError('NEXT_PUBLIC_AUTH_COOKIE_DOMAIN', 'must be unset with rhino-legacy (the legacy zone is built in)')
     }
     // Origins are not used in this mode, but a typo still fails the build.
-    for (const name of ['NEXT_PUBLIC_SITE_URL', 'NEXT_PUBLIC_ACCESS_URL', 'NEXT_PUBLIC_STOCK_URL'] as const) {
+    const isLocal = (name: 'NEXT_PUBLIC_SITE_URL' | 'NEXT_PUBLIC_ACCESS_URL' | 'NEXT_PUBLIC_STOCK_URL') => {
       const value = read(name)
-      if (value !== undefined) parseOrigin(value, name)
+      return value === undefined ? undefined : parseOrigin(value, name).loopback
+    }
+    const siteLocal = isLocal('NEXT_PUBLIC_SITE_URL')
+    const appsLocal = [isLocal('NEXT_PUBLIC_ACCESS_URL'), isLocal('NEXT_PUBLIC_STOCK_URL')].filter(
+      (value) => value !== undefined,
+    )
+    const projectUrl = read('NEXT_PUBLIC_SUPABASE_URL')
+    if (projectUrl !== undefined) {
+      const project = parseProjectOrigin(projectUrl, 'NEXT_PUBLIC_SUPABASE_URL')
+      // The site URL is optional here and Rhino's production leaves it unset.
+      // Without it, app URLs that are all loopback still mark a local test,
+      // but a hosted one does not say where this app runs (it may be a link
+      // to another Rhino app), so the project is not compared with anything.
+      const local = siteLocal ?? (appsLocal.length > 0 && appsLocal.every(Boolean) ? true : undefined)
+      if (local !== undefined) assertProjectFits(project, local, 'NEXT_PUBLIC_SUPABASE_URL')
     }
     return undefined
   }
@@ -507,35 +538,47 @@ const ENV_NAMES: Record<string, string> = {
 }
 
 /**
- * The Supabase URL must fit the deployment: a real (https) deployment never
- * talks to a loopback Supabase, which would mean a local project wired into
- * a production build.
+ * The Supabase project's origin, or an error: canonical like an app origin,
+ * https on a fully qualified hostname (`<ref>.supabase.co` or a custom
+ * domain), or http or https on a loopback host for local projects. Unlike an
+ * app, a local project may be on 127.0.0.1 or [::1], as the Supabase CLI
+ * serves it. Never uses the network.
+ */
+function parseProjectOrigin(value: unknown, field: string): { loopback: boolean } {
+  const url = parseCanonicalOrigin(value, field)
+  const loopback = isLoopbackHostname(url.hostname)
+  if (!loopback) {
+    assertPublicHostname(url.hostname, field)
+    if (url.protocol !== 'https:') {
+      throw new AuthDeploymentError(field, 'must use https (http only for a loopback project)')
+    }
+  }
+  return { loopback }
+}
+
+/** Local apps use a local project, hosted apps a hosted one. */
+function assertProjectFits(project: { loopback: boolean }, appsLoopback: boolean, field: string): void {
+  if (project.loopback === appsLoopback) return
+  throw new AuthDeploymentError(
+    field,
+    appsLoopback
+      ? 'must be a loopback project for loopback app origins'
+      : 'must be an https project URL, not a loopback project, for https app origins',
+  )
+}
+
+/**
+ * The Supabase URL must be a project origin that fits the deployment: a
+ * hosted (https) deployment never talks to a local project, and a local test
+ * deployment never to a hosted one.
  */
 export function assertSupabaseUrl(
   supabaseUrl: unknown,
   deployment: AuthDeployment,
   field = 'supabaseUrl',
 ): void {
-  const resolved = resolveAuthDeployment(deployment)
-  if (typeof supabaseUrl !== 'string' || !VISIBLE_ASCII.test(supabaseUrl)) {
-    throw new AuthDeploymentError(field, 'must be an absolute URL')
-  }
-  let url: URL
-  try {
-    url = new URL(supabaseUrl)
-  } catch {
-    throw new AuthDeploymentError(field, 'must be an absolute URL')
-  }
-  if (url.username || url.password) {
-    throw new AuthDeploymentError(field, 'must not contain credentials')
-  }
-  const loopback = isLoopbackHostname(url.hostname)
-  if (!resolved.loopback && (loopback || url.protocol !== 'https:')) {
-    throw new AuthDeploymentError(field, 'must be an https project URL for https app origins')
-  }
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) {
-    throw new AuthDeploymentError(field, 'must use https (http only for a loopback project)')
-  }
+  const { loopback } = resolveAuthDeployment(deployment)
+  assertProjectFits(parseProjectOrigin(supabaseUrl, field), loopback, field)
 }
 
 const REQUEST_HOST = /^(\[[0-9a-f:.]+\]|[a-z0-9-]+(?:\.[a-z0-9-]+)*)(?::(\d{1,5}))?$/

@@ -3,10 +3,11 @@
 The contract between `@rhino-automotive-glass/auth-ui` and the apps of an installation (Access, and Stock when the installation has it). It fixes, from validated settings rather than from requests: the session cookie's name and scope, the hosts each app answers on, email link destinations, post-login destinations and the set-password gate.
 
 - Package version: `0.10.1` and later (0.10.0 refuses its own site on any hostname but `localhost` under `next start` and `next dev`), on GitHub Packages. It was verified as the prerelease `0.10.0-phase2c.1`; the verification record is [`PHASE-2C-VERIFICATION.md`](../PHASE-2C-VERIFICATION.md).
+- `0.10.2` tightens the project URL rules: see [Supabase project URL](#supabase-project-url).
 - Everything here is additive. An app that passes no `deployment` gets exactly the 0.9.x behavior, the one the Rhino apps use today, plus the redirect fix in [Also in 0.10.0](#also-in-0100-without-a-deployment).
 - The Platform's Phase 1C independent approval was pending when this was written. Local development and component tests may proceed; check the Platform's approval record before formal integration.
 
-Contents: [Entry points and names](#entry-points-and-names) · [The deployment](#the-deployment) · [Environment](#environment) · [Configurations](#configurations) · [Cookies](#cookies) · [Code](#code) · [Behavior](#behavior) · [Deviations from the proposal](#deviations-from-the-proposed-api) · [Local testing of Access and Stock](#local-testing-of-access-and-stock) · [Still needs a real consumer or browser](#still-needs-a-real-consumer-or-browser)
+Contents: [Entry points and names](#entry-points-and-names) · [The deployment](#the-deployment) · [Environment](#environment) · [Supabase project URL](#supabase-project-url) · [Configurations](#configurations) · [Cookies](#cookies) · [Code](#code) · [Behavior](#behavior) · [Deviations from the proposal](#deviations-from-the-proposed-api) · [Local testing of Access and Stock](#local-testing-of-access-and-stock) · [Still needs a real consumer or browser](#still-needs-a-real-consumer-or-browser)
 
 ## Entry points and names
 
@@ -80,18 +81,54 @@ Nothing is inferred from `Host`, `X-Forwarded-*`, query strings or branding. A r
 | `NEXT_PUBLIC_STOCK_URL` | `appOrigins[1]` | Only when the installation has Stock. Must differ from the Access URL |
 | `NEXT_PUBLIC_AUTH_COOKIE_MODE` | `cookieMode` | `host-only` (default when unset), `shared`, or `rhino-legacy` |
 | `NEXT_PUBLIC_AUTH_COOKIE_DOMAIN` | `cookieDomain` | Only with `shared` |
-| `NEXT_PUBLIC_SUPABASE_URL` | — | Checked when passed: an https project URL for https apps; `http://` only for a loopback project with loopback apps; no credentials |
+| `NEXT_PUBLIC_SUPABASE_URL` | — | Optional for the package, checked in every mode when passed: see [Supabase project URL](#supabase-project-url) |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | — | Not read by the package; the app passes it to Supabase |
 | `NEXT_PUBLIC_BRAND_*` | — | Access branding. Never read by the package and never used for access, cookie or redirect decisions |
 
 Empty strings count as unset. A missing or invalid value throws `AuthDeploymentError` with the variable's name (`NEXT_PUBLIC_STOCK_URL: must use https …`); there is no default origin and no production fallback.
 
-`rhino-legacy` requires `NEXT_PUBLIC_CUSTOMER_ID=rhino` and no cookie domain; any URLs present are still validated. It returns `undefined`, and every function given `undefined` behaves as in 0.9.x.
+`rhino-legacy` requires `NEXT_PUBLIC_CUSTOMER_ID=rhino` and no cookie domain; any URLs present are still validated, the project URL included. It returns `undefined`, and every function given `undefined` behaves as in 0.9.x.
 
 **Build time.** Next.js inlines `NEXT_PUBLIC_` values into client bundles at build time, and only for literal `process.env.NEXT_PUBLIC_X` references, so `lib/auth/deployment.ts` lists each variable by name (verified in a built consumer: no `process.env.NEXT_PUBLIC_*` reference remains in the client chunks). Consequences:
 
 - A build carries its settings. Each environment needs its own values and its own build; promoting a build to another host makes the proxy answer `400` there instead of serving it with the wrong settings.
 - Validate in `next.config.ts` so a build with missing or invalid settings fails before anything is inlined (verified: `next build` stops with `AuthDeploymentError: NEXT_PUBLIC_CUSTOMER_ID: is required`).
+
+## Supabase project URL
+
+Since `0.10.2`, one rule for `authDeploymentFromEnv` (every mode, field `NEXT_PUBLIC_SUPABASE_URL`) and for `createAuthProxy` and `updateAuthSession` with a deployment (field `supabaseUrl`). It is a check of the text: no request is ever made.
+
+**Shape.** The project's origin and nothing else, written as the browser shows it: scheme, hostname, any non-default port, and at most one trailing slash. Letter case may differ, as in app origins. Refused:
+
+- credentials, even empty (`https://@host`);
+- a path, a query or a fragment, even an empty `?` or `#`;
+- dot segments, percent-encoding, backslashes, whitespace, non-ASCII (use punycode);
+- what the URL parser would quietly repair: missing or extra slashes, a default, empty or zero-padded port, IPv4 in short, hexadecimal, octal or decimal form, long IPv6 forms;
+- a trailing dot, a single-label hostname other than `localhost`, any IP address that is not loopback, and malformed names, under `.localhost` too (`http://.localhost`, `http://a_b.localhost`). App origins follow the same rule for names.
+
+`https://<ref>.supabase.co` and custom domains (`https://auth.customer-a.example`, with or without a port) are accepted. `/auth/v1` and `/rest/v1` are added by supabase-js, never by the setting.
+
+**Local or hosted.** Loopback for a project is `localhost`, `*.localhost`, `127.0.0.0/8` and `[::1]`, over http or https, on any port. App origins stay limited to `localhost` and `*.localhost`. The check reads the name only: a public DNS name that resolves to a loopback or private address cannot be recognized without a lookup, and passes as hosted.
+
+| Apps | Loopback project | Hosted https project | Hosted http project |
+| --- | --- | --- | --- |
+| Hosted (`https://`), previews included | refused | accepted | refused |
+| Loopback test origins | accepted | refused | refused |
+| `rhino-legacy`, `NEXT_PUBLIC_SITE_URL` given | as its site URL, by the two rows above | as its site URL | refused |
+| `rhino-legacy`, no site URL, and every Access or Stock URL given is loopback | accepted | refused | refused |
+| `rhino-legacy`, no site URL otherwise | accepted | accepted | refused |
+
+**Why `rhino-legacy` without a site URL is not compared.** Rhino's production leaves `NEXT_PUBLIC_SITE_URL` unset, and hosted Access and Stock URLs are the addresses of Rhino's apps, not proof of where this build runs: Stock's local test instance keeps `NEXT_PUBLIC_STOCK_URL` on production, for its labels, with a local project. Guessing "hosted" would refuse it; guessing "local" would refuse production. Set `NEXT_PUBLIC_SITE_URL` to have the pair checked.
+
+**Compatibility.** Tightened, so a setting that passed before can now stop a build:
+
+- a project URL that is not a plain origin;
+- a loopback app with a hosted project, in deployment mode and in `rhino-legacy` when the site URL is loopback or, without one, when every app URL given is. To run Rhino code locally against the hosted project on purpose, leave `NEXT_PUBLIC_SITE_URL` unset and the app URLs on Rhino's own addresses.
+- a hosted project on an IP address or a single-label name.
+
+Apps that pass no `deployment` and do not call `authDeploymentFromEnv` see no change: their proxy still takes any URL, as in 0.9.x. Messages name the field and never repeat the value; since `0.10.2` that includes app origins, whose "must be written canonically" message used to show the corrected origin.
+
+Not the package's job, and still the app's: that the key is a public key of this project, that a customer does not use Rhino's project, and that the URL is present at all.
 
 ## Configurations
 
@@ -491,7 +528,7 @@ For the app agents. The package side is done; this is what to run in each app.
 1. Work in a separate worktree or branch of the app, never in another agent's checkout. Read the approval record before formal integration.
 2. Install the published package into that worktree (the `.npmrc` and `NPM_TOKEN` setup is in the [README](../README.md)):
    ```bash
-   npm install @rhino-automotive-glass/auth-ui@^0.10.1
+   npm install @rhino-automotive-glass/auth-ui@^0.10.2
    ```
    To test an unreleased change instead, install an `npm pack` tarball of the package branch into the worktree, and do not commit the resulting `file:` dependency.
 3. Add `lib/auth/deployment.ts`, the `next.config.ts` check, both Supabase clients, the proxy, the callback and the `deployment` props as in [Code](#code). Replace Access's `siteUrl.ts` origin logic with `getAuthCallbackUrl` in deployment mode; keep it for legacy mode.

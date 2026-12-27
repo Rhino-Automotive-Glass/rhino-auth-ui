@@ -198,6 +198,7 @@ Then pass `deployment` everywhere the package takes it: `getAuthCookieOptions(ho
 | `siteOrigin` | `NEXT_PUBLIC_SITE_URL` | This app's origin; must equal the Access or Stock URL |
 | `appOrigins` | `NEXT_PUBLIC_ACCESS_URL`, `NEXT_PUBLIC_STOCK_URL` (only with Stock) | Exact origins: https, no path, query, fragment or credentials. `http://localhost` and `http://*.localhost` only for local tests |
 | `cookieMode` | `NEXT_PUBLIC_AUTH_COOKIE_MODE` | `host-only` (the default) or `shared` |
+| — | `NEXT_PUBLIC_SUPABASE_URL` | Optional; checked when given: the project's origin only (no path, query, fragment or credentials). Hosted apps need a hosted https project, local test apps a loopback one |
 | `cookieDomain` | `NEXT_PUBLIC_AUTH_COOKIE_DOMAIN` | Only with `shared`: a dedicated subdomain containing every app origin; never a hosting suffix such as `vercel.app`, an apex domain or the Rhino domain |
 
 Missing or invalid settings throw `AuthDeploymentError` naming the variable, never its value; there is no fallback. `NEXT_PUBLIC_AUTH_COOKIE_MODE=rhino-legacy` with `NEXT_PUBLIC_CUSTOMER_ID=rhino` returns `undefined`, the explicit choice of 0.9.x behavior.

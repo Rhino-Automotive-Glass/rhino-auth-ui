@@ -93,7 +93,7 @@ also reports uncommitted edits under `skills/`.
 
 | Decision | Standard |
 | --- | --- |
-| Package | `@rhino-automotive-glass/auth-ui` 0.10.1 or newer, same version in every app (`npm view @rhino-automotive-glass/auth-ui version`). 0.10.0 fixes an open redirect in 0.9.x: `safeRedirectPath` let dot segments (`/.//host`) through, so the callback's `next` and `LoginForm`'s `redirectTo` could leave the app. Raise apps on 0.9.x; no code change is needed. Needs `@supabase/supabase-js` 2.93+ and `@supabase/ssr` 0.8+ |
+| Package | `@rhino-automotive-glass/auth-ui` 0.10.2 or newer, same version in every app (`npm view @rhino-automotive-glass/auth-ui version`). 0.10.0 fixes an open redirect in 0.9.x: `safeRedirectPath` let dot segments (`/.//host`) through, so the callback's `next` and `LoginForm`'s `redirectTo` could leave the app. Raise apps on 0.9.x; no code change is needed. Needs `@supabase/supabase-js` 2.93+ and `@supabase/ssr` 0.8+ |
 | Pages | `/login`, `/forgot-password`, `/reset-password` and `/signup`. Each page renders the package's screen (`LoginScreen`, `ForgotPasswordScreen`, `ResetPasswordScreen`, `SignupScreen`) and nothing else. `/signup` calls `notFound()` while `SIGNUP_ENABLED` is false: every Rhino app is invite-only since 2026-12-10 |
 | Layout | `app/(auth)/layout.tsx` renders `AuthLayout` once, with the app's title and Spanish subtitle from App names below |
 | Language | Spanish (informal "tú"), all of it from the package: screens, forms, notices, callback messages, and Supabase errors, translated by `error.code` (unknown codes get a generic Spanish message, never Supabase's English). Apps write no login text. `AuthLayout` and `ChangePasswordForm` set `lang="es"`, so apps whose `<html lang>` is `en` still read correctly (decided 2026-12-11) |
@@ -313,6 +313,7 @@ yourself go on the report as user actions, never as passed.
 | CORS, `/api/*` or token handling ahead of `updateAuthSession` in a per-customer app's proxy, or ignoring `session.rejected` | That logic answers on any host, so the host check is bypassed | `updateAuthSession` first, then return `session.response` when `session.rejected` |
 | A per-customer app on 0.10.0 with any hostname but `localhost` | `400` on its own address under `next start` and `next dev` | 0.10.1 or newer; behind a reverse proxy, pass the public `Host` through |
 | Opening a per-customer app on `127.0.0.1`, another port or an alias | `400` "Esta dirección no corresponde a esta aplicación." from the proxy and callback | The exact `NEXT_PUBLIC_SITE_URL` origin (`http://localhost:<port>` locally); an alias needs a platform redirect |
+| `NEXT_PUBLIC_SUPABASE_URL` with a path or query, or a local app with a hosted project (and the reverse) | Since 0.10.2 the build stops with `AuthDeploymentError: NEXT_PUBLIC_SUPABASE_URL: …` in apps that call `authDeploymentFromEnv` | The project's origin only (`https://<ref>.supabase.co`); local apps use a loopback project, hosted apps a hosted one (contract, "Supabase project URL") |
 | One build promoted to another host or customer | `NEXT_PUBLIC_*` values are inlined at build time, so the app answers `400` on the new host | One build per environment, with that environment's settings |
 
 ## Package changes
