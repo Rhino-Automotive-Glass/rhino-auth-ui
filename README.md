@@ -435,7 +435,7 @@ export async function proxy(request: NextRequest) {
 
 `/reset-password` sets a password without asking for the current one, so a signed-in user may open it only while the `rhino-auth-set-password` cookie names them. `createAuthCallbackHandler` sets that cookie (httpOnly, 30 minutes) after a recovery or invite link, for the user the link signed in. An app that uses `getAuthRedirect` or `createAuthProxy` therefore needs the package callback too; with a hand-written one, recovery and invite links bounce to `/`.
 
-With `deployment`, `updateAuthSession` checks both the request URL and the `Host` header against the site before reading any cookie. Another host gets a `400` response, `session.rejected` is `true` and `session.claims` is `null`; `getAuthRedirect` returns that response. Cookies are read and written under the deployment's name and scope, the set-password cookie is the app's own, and a stale set-password cookie is deleted after sign-out or when another user signs in.
+With `deployment`, `updateAuthSession` checks the `Host` header (the request URL when there is none) against the site before reading any cookie. Another host gets a `400` response, `session.rejected` is `true` and `session.claims` is `null`; `getAuthRedirect` returns that response. Cookies are read and written under the deployment's name and scope, the set-password cookie is the app's own, and a stale set-password cookie is deleted after sign-out or when another user signs in.
 
 Options: `isProtected`, `guestOnlyPaths`, `loginPath`, `homePath`, `deployment`. `getAuthRedirectPath(pathname, signedIn, options, canSetPassword)` is the same decision as a pure function; `canSetPassword` is what `getAuthRedirect` reads from the cookie.
 

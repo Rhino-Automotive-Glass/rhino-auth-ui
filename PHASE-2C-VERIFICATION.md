@@ -292,3 +292,17 @@ Not done here:
 - Shared mode was verified only by unit tests and jsdom; `*.localhost` cookie domains are unverified in browsers.
 - The hosting-suffix and second-level-suffix lists are curated, not the full Public Suffix List. A shared domain on a public suffix missing from them passes the apex check as long as it contains every app origin; choosing a dedicated, trusted domain remains the operator's responsibility.
 - The README's main examples and the skill's assets show the Rhino usage (no deployment). Deployment usage is in the README's Deployments section and in the contract.
+
+## Addendum: browser test and 0.10.1 (2026-12-26)
+
+The released 0.10.0 was tested in Chrome with five builds of a disposable Next.js 16.5.3 consumer, two disposable Supabase Auth servers (GoTrue v2.197.0, one per customer) and a local mail catcher.
+
+**Passed on 0.10.0:** two customers signed in side by side with the same email; Access and Stock separate; local and global sign-out; a session in 4 cookie chunks; token refresh; token-hash and PKCE recovery through real mail; an invite from Access to Stock; signup confirmation; the redirect refusals; other installations' cookies untouched.
+
+**Failed on 0.10.0:** shared mode on `access.customer-a.localhost`. Every request got the wrong-host `400`. The proxy and callback required both the request URL and the `Host` header to name the site, but `next start` and `next dev` build the URL from the hostname the server is bound to (default `localhost`). The earlier tests used only `localhost` origins or URLs that already matched. With the server bound to the site's hostname (`-H`), shared mode passed.
+
+**Fix in 0.10.1:** the `Host` header decides; the URL is used only when the header is missing. Redirects take scheme, hostname and port from the deployment. Apps that pass no `deployment` are unaffected.
+
+**Corrected in the contract:** an A link opened on B's port is answered by B with `link_invalid`, not `400`.
+
+**Still untested:** hosted HTTPS and Vercel, a real reverse proxy, browsers other than Chrome, and Access and Stock themselves.
