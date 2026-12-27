@@ -2,7 +2,7 @@
 
 The contract between `@rhino-automotive-glass/auth-ui` and the apps of an installation (Access, and Stock when the installation has it). It fixes, from validated settings rather than from requests: the session cookie's name and scope, the hosts each app answers on, email link destinations, post-login destinations and the set-password gate.
 
-- Package version: `0.10.0` and later, on GitHub Packages. It was verified as the prerelease `0.10.0-phase2c.1`; the verification record is [`PHASE-2C-VERIFICATION.md`](../PHASE-2C-VERIFICATION.md).
+- Package version: `0.10.1` and later (0.10.0 refuses its own site on any hostname but `localhost` under `next start` and `next dev`), on GitHub Packages. It was verified as the prerelease `0.10.0-phase2c.1`; the verification record is [`PHASE-2C-VERIFICATION.md`](../PHASE-2C-VERIFICATION.md).
 - Everything here is additive. An app that passes no `deployment` gets exactly the 0.9.x behavior, the one the Rhino apps use today, plus the redirect fix in [Also in 0.10.0](#also-in-0100-without-a-deployment).
 - The Platform's Phase 1C independent approval was pending when this was written. Local development and component tests may proceed; check the Platform's approval record before formal integration.
 
@@ -38,7 +38,7 @@ New options and props:
 | Where | Addition |
 | --- | --- |
 | `createAuthProxy`, `updateAuthSession` | `deployment?: AuthDeployment` |
-| `AuthSession` | `deployment?` (resolved), `rejected?: true` for a request to another host |
+| `AuthSession` | `deployment?` (resolved), `rejected?: boolean`, `true` for a request to another host |
 | `createAuthCallbackHandler` | `deployment?: AuthDeployment` |
 | `AuthCallbackFailure.reason` | `'wrong_host'`, `'ambiguous_link'` (deployment mode only) |
 | `LoginForm`, `SignupForm`, `ForgotPasswordForm` and their screens | `deployment?: AuthDeployment` |
@@ -179,7 +179,7 @@ NEXT_PUBLIC_AUTH_COOKIE_MODE=shared
 NEXT_PUBLIC_AUTH_COOKIE_DOMAIN=customer-a.localhost
 ```
 
-Accepted by the package. Whether a browser stores a `Domain=customer-a.localhost` cookie has not been tested (see the last section).
+Verified in Chrome (2026-12-26): it stores the `Domain=customer-a.localhost` cookie, and one sign-in and one sign-out cover both apps. Other browsers are untested.
 
 ## Cookies
 
@@ -439,14 +439,14 @@ Pass `allowAppRedirect` to `LoginForm` or `LoginScreen` only on a page that may 
 
 | Request | Result |
 | --- | --- |
-| URL host or `Host` header is not the site (another port, `127.0.0.1`, `[::1]`, another app of the installation, a foreign or malformed host, a trailing dot) | `400`, body `Esta dirección no corresponde a esta aplicación.`, `Cache-Control: private, no-store`. No cookie is read or written; `session.rejected` is `true`, `session.claims` `null` |
+| The `Host` header (the URL host when there is none) is not the site (another port, `127.0.0.1`, `[::1]`, another app of the installation, a foreign or malformed host, a trailing dot) | `400`, body `Esta dirección no corresponde a esta aplicación.`, `Cache-Control: private, no-store`. No cookie is read or written; `session.rejected` is `true`, `session.claims` `null` |
 | Site, signed out, protected path | Redirect to the site's login path, `Cache-Control: private, no-store` |
 | Site, signed in, guest-only path | Redirect to the home path |
 | Site, `/reset-password` | Allowed while the app's set-password cookie names the signed-in user (30 minutes after a recovery or invite link); otherwise home |
 | Expired session | Refreshed; new cookies under the same name on the response and on redirects |
 | `refresh_token_not_found` | The installation's session cookies (all chunks) are deleted; treated as signed out |
 
-`Host` and URL are compared after lowercasing and removing the default port. `X-Forwarded-Host` is not read; under `next start` it did not change the request URL either. Redirects are built from the site origin; `next start` sends same-origin redirects with a relative `Location` (`/login`), which the browser resolves against the site, the only host that gets one.
+`Host` is compared after lowercasing and removing the default port. The request URL is not compared when a `Host` header is present, because `next start` and `next dev` build it from the hostname the server is bound to. A reverse proxy in front of the app must pass the public `Host` through. `X-Forwarded-Host` is not read; under `next start` it did not change the request URL either. Redirects are built from the site origin; `next start` sends same-origin redirects with a relative `Location` (`/login`), which the browser resolves against the site, the only host that gets one.
 
 ### Callback
 
@@ -491,7 +491,7 @@ For the app agents. The package side is done; this is what to run in each app.
 1. Work in a separate worktree or branch of the app, never in another agent's checkout. Read the approval record before formal integration.
 2. Install the published package into that worktree (the `.npmrc` and `NPM_TOKEN` setup is in the [README](../README.md)):
    ```bash
-   npm install @rhino-automotive-glass/auth-ui@^0.10.0
+   npm install @rhino-automotive-glass/auth-ui@^0.10.1
    ```
    To test an unreleased change instead, install an `npm pack` tarball of the package branch into the worktree, and do not commit the resulting `file:` dependency.
 3. Add `lib/auth/deployment.ts`, the `next.config.ts` check, both Supabase clients, the proxy, the callback and the `deployment` props as in [Code](#code). Replace Access's `siteUrl.ts` origin logic with `getAuthCallbackUrl` in deployment mode; keep it for legacy mode.
@@ -512,14 +512,14 @@ For the app agents. The package side is done; this is what to run in each app.
    - A Stock asks for its own sign-in (host-only). Signing out of A Access with `scope: 'local'` leaves B Access and A Stock signed in.
    - Forgot password on A Access: the email link opens `http://localhost:3301/auth/callback…` and lands on `/reset-password`; the new password works; once the 30 minutes have passed, or after another user signs in, `/reset-password` sends a signed-in user home.
    - Invite a user from A Access to Stock: the link lands on A Stock's `/reset-password`.
-   - Open an A link with B's port: `400`. Visit `/login?next=//evil.example` and `/login?next=/.//evil.example`, sign in: you land on `/`.
+   - Open an A link with B's port: that is B's own address, so B refuses the token (`/login?error=link_invalid`) and the link still works in A. The same link on `127.0.0.1`: `400`. Visit `/login?next=//evil.example` and `/login?next=/.//evil.example`, sign in: you land on `/`.
    - Identical inventory IDs in A and B: each app shows only its own customer's data (an app and database check, outside this package).
 9. Tear down: stop only the servers and stacks you started, by process ID; delete `.env.local` if you created it; restore `package.json` and the lockfile.
 
 ## Still needs a real consumer or browser
 
-- A real browser (not jsdom's cookie jar): two simultaneous sessions on `localhost` ports, cookie chunking at real sizes, sign-out, and PKCE recovery through a real mail link.
-- Shared mode with a `*.localhost` cookie domain: browsers may refuse `Domain=customer-a.localhost`. Shared mode is otherwise verified only by unit tests and jsdom.
+- Browsers other than Chrome. In Chrome, two simultaneous sessions on `localhost` ports, cookie chunking, sign-out, invites and both kinds of recovery link pass against real Supabase Auth servers (see the addendum in `PHASE-2C-VERIFICATION.md`).
+- Shared mode with a `*.localhost` cookie domain in browsers other than Chrome.
 - Hosted HTTPS: `Secure` cookies and a dedicated shared domain on real TLS; Vercel's `Host` handling and preview aliases.
 - Access and Stock themselves: their own proxies (Stock's custom proxy, Access's `/api` handling), `siteUrl.ts`, admin invites, branding kept separate, and their test suites (Playwright uses `localhost:3100` for Stock today).
-- A real Supabase stack per customer: the callback was exercised against fakes and, under `next start`, only with an unusable token.
+- A complete Supabase stack per customer: the browser test used real Auth servers, without the database API or row-level security.

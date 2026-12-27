@@ -4,7 +4,7 @@ import { AUTH_PATHS } from '../lib/auth-routes'
 import type { AuthCallbackErrorCode } from '../lib/callback-errors'
 import {
   assertRoutePath,
-  isDeploymentHost,
+  isRequestForDeployment,
   resolveAuthDeployment,
   resolveAuthRedirect,
   type AuthDeployment,
@@ -134,12 +134,10 @@ export function createAuthCallbackHandler(options: AuthCallbackOptions) {
     const requestUrl = new URL(request.url)
     const { searchParams } = requestUrl
 
-    const hostHeader = request.headers.get('host')
     if (
       resolved &&
       options.deployment &&
-      (!isDeploymentHost(requestUrl.host, options.deployment) ||
-        (hostHeader !== null && !isDeploymentHost(hostHeader, options.deployment)))
+      !isRequestForDeployment(request.headers, requestUrl.host, options.deployment)
     ) {
       // No exchange and no cookies for a host this app does not serve, and
       // no redirect built from it.

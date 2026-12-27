@@ -364,3 +364,42 @@ describe('configuration errors fail when the proxy is created', () => {
     )
   })
 })
+
+// `next start` and `next dev` build request.url from the hostname the server
+// is bound to (default localhost), not from the Host header.
+describe('a request URL built from the bind address', () => {
+  const host = 'stock.apps.customer-a.example'
+  const proxy = createAuthProxy({ ...HOSTED_SUPABASE, deployment: SHARED })
+
+  it.each(['http://localhost:3000', 'http://0.0.0.0:3000', PROD_STOCK])(
+    'serves the site when the Host header names it (%s)',
+    async (bind) => {
+      const response = await proxy(request(`${bind}/login`, undefined, { headers: { host } }))
+      expect(response.status).toBe(200)
+      expect(auth.clients).toHaveLength(1)
+    },
+  )
+
+  it('redirects to the site origin, without the bind address or port', async () => {
+    const response = await proxy(request('http://localhost:3000/orders?x=1', undefined, { headers: { host } }))
+    expect(response.status).toBe(307)
+    expect(response.headers.get('location')).toBe(`${PROD_STOCK}/login`)
+  })
+
+  it.each(['evil.example', 'access.apps.customer-a.example', 'localhost:3000', ''])(
+    'answers 400 for Host %j, whatever the URL says',
+    async (wrong) => {
+      for (const url of ['http://localhost:3000/orders', `${PROD_STOCK}/orders`]) {
+        const response = await proxy(request(url, undefined, { headers: { host: wrong } }))
+        expect(response.status).toBe(400)
+      }
+      expect(auth.clients.every(({ cookieOptions }) => cookieOptions === undefined)).toBe(true)
+      expect(auth.getClaimsCalls).toBe(0)
+    },
+  )
+
+  it('checks the URL when there is no Host header', async () => {
+    expect((await proxy(request(`${PROD_STOCK}/login`))).status).toBe(200)
+    expect((await proxy(request('http://localhost:3000/login'))).status).toBe(400)
+  })
+})

@@ -26,10 +26,10 @@ export const AUTH_COOKIE_DOMAIN = 'app.rhinoautoglass.mx'
  * ever writes auth cookies for a host it does not serve. Pass `undefined`
  * where no host is known (a client component rendering on the server).
  *
- * Pass `request.nextUrl.host` in route handlers and the proxy,
- * `(await headers()).get('host')` in the server client, and
- * `window.location.hostname` in the browser client (undefined while a client
- * component renders on the server).
+ * Pass `(await headers()).get('host')` in the server client and
+ * `window.location.host` in the browser client (undefined while a client
+ * component renders on the server). With a deployment do not pass
+ * `request.nextUrl.host`: Next.js may build it from the server's bind address.
  */
 export function getAuthCookieOptions(host: string | null | undefined): { domain?: string }
 export function getAuthCookieOptions(

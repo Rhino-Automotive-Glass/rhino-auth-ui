@@ -8,7 +8,7 @@ import {
   assertRoutePath,
   assertSupabaseUrl,
   deploymentCookieOptions,
-  isDeploymentHost,
+  isRequestForDeployment,
   isSessionCookieName,
   resolveAuthDeployment,
   type AuthCookieOptions,
@@ -142,7 +142,7 @@ async function updateDeploymentSession(
 
   // Nothing is read, refreshed or written for a host this app does not
   // serve: not the session, not the set-password cookie.
-  if (!isRequestForDeployment(request, deployment)) {
+  if (!isRequestForDeployment(request.headers, request.nextUrl.host, deployment)) {
     return {
       response: wrongHostResponse(),
       claims: null,
@@ -155,7 +155,8 @@ async function updateDeploymentSession(
   }
 
   let response = NextResponse.next({ request })
-  const cookieOptions = deploymentCookieOptions(request.nextUrl.host, deployment)
+  // The host was checked above; the options depend only on the deployment.
+  const cookieOptions = deploymentCookieOptions(undefined, deployment)
 
   const supabase = createServerClient(options.supabaseUrl, options.supabaseKey, {
     cookieOptions,
@@ -199,19 +200,6 @@ async function updateDeploymentSession(
     deployment,
     rejected: false,
   }
-}
-
-/**
- * Both the URL Next.js parsed and the raw Host header must name the site.
- * NextURL rewrites 127.0.0.1 and [::1] to localhost, so only the header
- * tells those apart.
- */
-function isRequestForDeployment(request: NextRequest, deployment: AuthDeployment): boolean {
-  const header = request.headers.get('host')
-  return (
-    isDeploymentHost(request.nextUrl.host, deployment) &&
-    (header === null || isDeploymentHost(header, deployment))
-  )
 }
 
 function wrongHostResponse(): NextResponse {
@@ -316,12 +304,14 @@ export function getAuthRedirect(
   url.pathname = path
   url.search = ''
   if (resolved) {
-    // The host was already checked; build the destination from the trusted
-    // origin anyway, and check it after normalization.
+    // The request URL may carry the server's bind address: take the whole
+    // origin from the deployment, and check it after normalization.
     const site = new URL(resolved.siteOrigin)
     url.hash = ''
     url.protocol = site.protocol
-    url.host = site.host
+    url.hostname = site.hostname
+    // Set even when empty: the bind address's port would stay otherwise.
+    url.port = site.port
     if (new URL(url.href).origin !== resolved.siteOrigin) {
       throw new AuthDeploymentError('redirect', 'resolved outside the site origin')
     }

@@ -86,6 +86,28 @@ describe('host check', () => {
     expect(JSON.stringify(onError.mock.calls)).not.toMatch(/token_hash|"h"|"c"/)
   })
 
+  // `next start` and `next dev` build request.url from the bind hostname.
+  it.each(['http://localhost:3000', 'http://0.0.0.0:3000'])(
+    'serves the site named by the Host header when the URL carries the bind address %s',
+    async (bind) => {
+      const { GET, verifyOtp } = setup(PROD)
+      const response = await GET(
+        get(`${bind}/auth/callback?token_hash=h&type=recovery`, 'access.apps.customer-a.example'),
+      )
+      expect(response.status).toBe(307)
+      expect(response.headers.get('location')).toBe(`${PROD_ACCESS}/reset-password`)
+      expect(response.cookies.get(setPasswordName(PROD))?.secure).toBe(true)
+      expect(verifyOtp).toHaveBeenCalledOnce()
+    },
+  )
+
+  it('refuses the bind address itself as the Host of a hosted site', async () => {
+    const { GET, createClient } = setup(PROD)
+    const response = await GET(get('http://localhost:3000/auth/callback?code=c', 'localhost:3000'))
+    expect(response.status).toBe(400)
+    expect(createClient).not.toHaveBeenCalled()
+  })
+
   it('accepts the site in another case', async () => {
     const { GET } = setup(A)
     expect(await location(GET, 'http://LOCALHOST:3301/auth/callback?token_hash=h&type=signup')).toBe(`${A_ACCESS}/`)

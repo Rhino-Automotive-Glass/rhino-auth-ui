@@ -566,6 +566,18 @@ export function isDeploymentHost(host: string | null | undefined, deployment: Au
   return typeof host === 'string' && normalizeHost(host, resolved.secure)?.host === resolved.siteHost
 }
 
+/**
+ * Whether a request is for this app's site: its Host header, which is what
+ * the browser asked for, must name it. The request URL decides only when
+ * there is no Host header. Next.js does not take the URL from the header:
+ * `next start` and `next dev` build it from the hostname the server is bound
+ * to (default localhost), and NextURL rewrites 127.0.0.1 and [::1] to
+ * localhost. Nothing is ever built from either value.
+ */
+export function isRequestForDeployment(headers: Headers, urlHost: string, deployment: AuthDeployment): boolean {
+  return isDeploymentHost(headers.get('host') ?? urlHost, deployment)
+}
+
 /** Cookie options for a deployment; see getAuthCookieOptions. */
 export function deploymentCookieOptions(
   host: string | null | undefined,
